@@ -7,6 +7,7 @@ import { panelChoices, panelNodeUrl } from '../../plugins/session-tree/src/ui/co
 import { messagePreviewLines } from '../../plugins/session-tree/src/ui/codex/conversation-view.mjs';
 import { createI18n } from '../../plugins/session-tree/src/ui/codex/i18n.mjs';
 import icon from '../../plugins/session-tree/assets/session-tree.svg?raw';
+import { ThreadActions, ThreadButtons, useThreadMenu } from './ThreadActions';
 import { useSessionTree } from './useSessionTree';
 import type { Geometry, Panel, PositionedNode, SessionNode, View } from './types';
 
@@ -29,6 +30,7 @@ function Heading({ node, active, mode, ui }: { node: SessionNode; active?: boole
   </span>;
 }
 function Previews({ node, ui }: { node: SessionNode; ui: UI }) {
+  if (node.summary) return <span className="node-meta summary" dir="auto" title={node.summary}>{node.summary}</span>;
   const lines = messagePreviewLines(node, ui.t);
   return <span className="node-meta" title={lines.join('\n')}>
     {lines.map((line: string, index: number) => <span className="message-line" key={index}>{line}</span>)}
@@ -39,6 +41,7 @@ const Card = memo(function Card({ item, active, ancestor, compact, mode, ui, ope
   open(node: SessionNode): void; toggle(id: string): void;
 }) {
   const { node, depth, hasChildren, folded } = item;
+  const contextMenu = useThreadMenu(node);
   const title = node.missing ? ui.t('none') : node.title;
   const Toggle = compact ? (folded ? ChevronRight : ChevronDown) : (folded ? Plus : Minus);
   const position: CSSProperties = compact ? { '--depth': Math.min(depth, 8) } as CSSProperties :
@@ -47,12 +50,13 @@ const Card = memo(function Card({ item, active, ancestor, compact, mode, ui, ope
     (node.contextOnly ? ' context' : '') + (node.archived ? ' archived' : '');
   return <div className="graph-card" role="treeitem" aria-level={depth + 1}
     aria-expanded={hasChildren ? !folded : undefined}
-    style={position}>
+    style={position} onContextMenu={contextMenu}>
     <button type="button" className={className} disabled={!panelNodeUrl(node)} aria-current={active ? 'page' : undefined}
-      title={title + '\n' + messagePreviewLines(node, ui.t).join('\n')} onClick={() => open(node)}>
+      title={title + '\n' + (node.summary || messagePreviewLines(node, ui.t).join('\n'))} onClick={() => open(node)}>
       {compact && !hasChildren && <MessageCircle className="leaf" aria-hidden="true" size={15}/>}
       <span className="node-text"><Heading node={node} active={active} mode={mode} ui={ui}/><Previews node={node} ui={ui}/></span>
     </button>
+    <ThreadButtons node={node}/>
     {hasChildren && <button type="button" className="collapse" data-node-id={node.id}
       aria-label={ui.t(folded ? 'expand' : 'collapse') + ' ' + title} onClick={() => toggle(node.id)}>
       <Toggle aria-hidden="true" size={compact ? 16 : 13}/>
@@ -211,7 +215,7 @@ export function SessionTreeApp() {
   const [centerRequest, setCenterRequest] = useState(0);
   const panel = state.panel;
   const geometry = useMemo(() => panel && panel.mode !== 'choose'
-    ? horizontalTree(selectTree(panel.index, { query: deferredQuery, archived: true }), { collapsed, query: deferredQuery }) as Geometry : null,
+    ? horizontalTree(selectTree(panel.index, { query: deferredQuery, archived: true }), { collapsed, query: deferredQuery, height: 141 }) as Geometry : null,
   [panel, deferredQuery, collapsed]);
   useEffect(() => { setCollapsed(new Set()); setQuery(''); }, [state.familyEpoch]);
   useEffect(() => {
@@ -257,8 +261,10 @@ export function SessionTreeApp() {
           </button>)}</div>
       </section>}
       {panel && geometry && <section id="family" aria-label={ui.t('title')} hidden={state.transitioning}>
-        <Graph key={state.familyEpoch} geometry={geometry} panel={panel} ui={ui} query={deferredQuery} centerRequest={centerRequest} open={state.open} toggle={toggle} onLocate={locate}
-          toolbar={toolbar}/>
+        <ThreadActions key={state.familyEpoch} panel={panel} locale={ui.locale} request={state.desktop} refresh={state.refresh}>
+          <Graph geometry={geometry} panel={panel} ui={ui} query={deferredQuery} centerRequest={centerRequest} open={state.open} toggle={toggle} onLocate={locate}
+            toolbar={toolbar}/>
+        </ThreadActions>
       </section>}
     </main>
   </>;

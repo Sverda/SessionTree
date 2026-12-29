@@ -8,13 +8,21 @@ Open **New tab → More tools → Session Tree** from a conversation.
 
 - In a pane up to 720 px wide, browse an indented list. Use the chevrons to fold branches and scroll to see more conversations.
 - Widen the pane for a map. The initial view fits the family when it stays readable. Use the toolbar to zoom, fit the tree or return to the current conversation.
-- Search in either view. Matching conversations keep their ancestors for context. Select a conversation to open it. Archived conversations are read-only.
+- Search in either view. Matching conversations keep their ancestors for context. Select a conversation to open it. Archived conversations can be restored from the menu.
 
-The plugin reads local Codex data and writes a separate index. It uses the parent links recorded by Codex. Cloud-only conversations and remote workspaces are outside its scope.
+The plugin maintains a separate local index. It uses the parent links recorded by Codex. Cloud-only conversations and remote workspaces are outside its scope.
+
+## Summaries and thread actions
+
+Choose **Summarize** on a card to generate a short summary using the ChatGPT account signed into Codex. Each generation or manual refresh uses your plan allowance. The panel saves the result locally, includes it in search, and flags changes in recent message previews. Open the saved summary to read the full text, regenerate it or remove only that summary. Opening the tree never requests generation.
+
+Right-click a conversation or select **…** to move it to a sidebar section, including **Pinned**, or to remove it from its section. The menu also offers archive, restore and permanent deletion. Review the conversation name before confirming. Codex may also archive or delete spawned agent threads. A running conversation may need to finish before Codex can change it. Other open clients may require a refresh.
+
+These actions use the installed Codex app-server protocol, including experimental features. They require a compatible recent Windows desktop runtime. If the runtime is outside the desktop installation, set the plugin process environment variable `SESSION_TREE_CODEX_BIN` to an absolute path to the trusted Codex executable. Summary generation requires an isolated ephemeral session and a ChatGPT login. It does not fall back to API-key billing.
 
 ## Install on Windows
 
-Download the `session-tree-windows-x64` artifact from a successful [native build](https://github.com/Sverda/SessionTree/actions/workflows/native-package.yml). Extract the inner **marketplace** ZIP into a permanent folder. Keep the hidden `.agents` folder. This package includes a native executable and the panel. No development tools are needed to run it.
+Download the `session-tree-windows-x64` artifact from a successful [native build](https://github.com/Sverda/SessionTree/actions/workflows/native-package.yml). Extract the inner **marketplace** ZIP into a permanent folder. Keep the hidden `.agents` folder. This package includes a native executable and the panel. It requires the Codex desktop app.
 
 Disable any previous SessionTree plugin first. Both versions use the same MCP server name. From the extracted directory, run the following in PowerShell with a Codex CLI that supports plugins.
 

@@ -12,6 +12,9 @@ export interface SessionNode {
   archived?: boolean;
   subagent?: boolean;
   contextOnly?: boolean;
+  summary?: string;
+  summaryStale?: boolean;
+  summarizing?: boolean;
   latestMessages?: { user?: string | null; assistant?: string | null };
   latestMessage?: { role: string; text: string } | null;
   previewStatus?: Record<string, string>;
@@ -40,7 +43,17 @@ export interface HostContext {
 }
 
 export interface LoadOptions { refresh?: boolean; background?: boolean; context?: boolean; opening?: boolean }
+export interface DesktopResult {
+  running?: boolean;
+  summary?: string;
+  ticket?: string;
+  cleanupFailed?: boolean;
+  sections?: {id: string; name: string}[];
+  selected?: string | null;
+}
+export type DesktopRequest = (operation: string, args: Record<string, unknown>) => Promise<DesktopResult>;
 export interface Bridge {
+  desktop: DesktopRequest;
   closed?: boolean;
   locale?: string;
   initialize(): Promise<{ hostContext?: HostContext }>;

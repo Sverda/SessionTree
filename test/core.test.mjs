@@ -67,3 +67,10 @@ test('family resolution keeps missing-source placeholders and supports deep fork
   const index = createIndex(Array.from({ length: 6000 }, (_, i) => record(String(i), { parentId: i ? String(i - 1) : null })));
   assert.equal(selectFamily(index, '5999').nodes.length, 6000);
 });
+
+test('summaries match searches and retain the ancestor path', () => {
+  const index = createIndex([record('root'), record('child', { parentId:'root', summary:'Próba awarii repliki' }), record('sibling', { parentId:'root' })]);
+  const view = selectTree(index, { query:'AWARII' });
+  assert.deepEqual([...view.matches], ['child']);
+  assert.deepEqual(view.nodes.map(n => [n.id, n.contextOnly]), [['child',false],['root',true]]);
+});

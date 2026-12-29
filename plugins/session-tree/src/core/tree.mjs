@@ -54,7 +54,7 @@ export function selectTree(index, { query = '', workspace = '', archived = false
   for (const node of index.nodes) {
     if (node.missing || (!archived && node.archived) || (!subagents && node.subagent)) continue;
     if (workspace && node.workspace !== workspace) continue;
-    if (needle && ![node.title, node.workspace, node.nativeId, node.agent].join(' ').toLocaleLowerCase().includes(needle)) continue;
+    if (needle && ![node.title, node.workspace, node.nativeId, node.agent, node.summary].join(' ').toLocaleLowerCase().includes(needle)) continue;
     matches.add(node.id);
     let cursor = node.id;
     while (cursor && !included.has(cursor)) {

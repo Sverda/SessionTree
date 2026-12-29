@@ -55,7 +55,7 @@ export class AppBridge {
   }
   initialize() {
     this.ready ??= this.request('ui/initialize', {
-      protocolVersion: '2026-01-26', appInfo: { name: 'SessionTree', version: '0.7.2-desktop.1' },
+      protocolVersion: '2026-01-26', appInfo: { name: 'SessionTree', version: '0.8.0-desktop.1' },
       appCapabilities: { availableDisplayModes: this.displayModes },
     }).then(context => {
       this.post({ method: 'ui/notifications/initialized' });
@@ -105,6 +105,13 @@ export class AppBridge {
         panel.index?.version !== 1 || !Array.isArray(panel.index.nodes)) throw new Error('客户端未返回有效的面板数据');
     this.panel = panel;
     return panel;
+  }
+  async desktop(operation, args) {
+    await this.initialize();
+    const result = await this.request('tools/call', { name: 'session_tree_' + operation, arguments: args });
+    if (result?.isError) throw new Error(result.content?.[0]?.text || 'failed');
+    if (!result?._meta?.desktop) throw new Error('unsupported');
+    return result._meta.desktop;
   }
   async openThread(url) {
     if (!/^codex:\/\/threads\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(url)) throw new Error('无效的 Codex 会话链接。');

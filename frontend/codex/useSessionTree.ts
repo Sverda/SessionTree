@@ -2,9 +2,10 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { AppBridge, dataLoadError } from '../../plugins/session-tree/src/ui/codex/transport.mjs';
 import { canonicalUiLocale } from '../../plugins/session-tree/src/ui/codex/i18n.mjs';
 import { panelNodeUrl } from '../../plugins/session-tree/src/ui/codex/panel-model.mjs';
-import type { Bridge, HostContext, LoadOptions, Panel, SessionNode } from './types';
+import type { Bridge, DesktopRequest, HostContext, LoadOptions, Panel, SessionNode } from './types';
 
 interface Controller {
+  desktop: DesktopRequest;
   load(options?: LoadOptions): Promise<void>;
   select(id?: string): void;
   open(node: SessionNode): Promise<void>;
@@ -82,6 +83,7 @@ export function useSessionTree() {
       }
     }
     controller.current = {
+      desktop: (operation, args) => bridge.desktop(operation, args),
       load,
       select(id) { selected = id; void load({ context: true }); },
       async open(node) {
@@ -139,6 +141,7 @@ export function useSessionTree() {
 
   return {
     panel, loading, transitioning, familyEpoch, locale, theme, status,
+    desktop: useCallback<DesktopRequest>((operation, args) => controller.current?.desktop(operation, args) ?? Promise.reject(new Error('closed')), []),
     refresh: useCallback(() => void controller.current?.load({ refresh: true }), []),
     select: useCallback((id?: string) => controller.current?.select(id), []),
     open: useCallback((node: SessionNode) => void controller.current?.open(node), []),

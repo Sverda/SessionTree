@@ -1,8 +1,8 @@
 # SessionTree privacy information
 
-Last updated: 2026-10-23
+Last updated: 2026-12-29
 
-Publisher and maintainer: [ether-zhang](https://github.com/ether-zhang). Contact: [the support page](../SUPPORT.md).
+[Sverda](https://github.com/Sverda) maintains this independent Desktop fork of SessionTree by ether-zhang.
 
 ## Local conversation data
 
@@ -10,7 +10,13 @@ SessionTree runs as a local MCP process. It reads Codex conversation files and l
 
 The plugin stores an index containing this metadata and excerpts in its own data directory. The installed package uses the host-provided plugin data directory. Source development can use an explicitly selected data directory. An assistant-requested compatibility view can also create a small local .sessiontree shortcut in that directory.
 
-SessionTree does not edit or delete original Codex conversations. Subagent conversations are hidden from the normal graph, but their metadata can be present in the local index and can be requested through the advanced search tool.
+Browsing leaves conversations unchanged. The panel can ask Codex to move a thread to a section or to archive, restore or permanently delete a thread. Archive, restore and delete require confirmation. Codex can also affect spawned agent threads. Subagent conversations are hidden from the normal graph, but their metadata can be present in the local index and can be requested through the advanced search tool.
+
+## Optional summaries
+
+Only an explicit generation or refresh sends the selected title and a bounded sample of user and assistant messages to Codex via your signed-in ChatGPT account. The request uses an ephemeral thread without tools. Normal OpenAI service and account policies still apply. The model may miss details, particularly in long sessions. The plugin keeps the first three and latest fifteen eligible message excerpts, up to 1,200 characters each, from the first 128 MiB of decoded history. It excludes tool outputs and analysis records. Visible messages themselves can include sensitive information.
+
+Summaries are saved as plain text in JSON files in the plugin data directory and are included in panel search. The summary dialog lets you remove a saved summary. Deleting a conversation in the panel also attempts to remove its summary. Deletions outside the plugin may leave cached summaries and indexes.
 
 ## Network and host processing
 
@@ -30,4 +36,4 @@ To remove the cache, stop the plugin and delete its own data directory using the
 
 The maintainer receives only information users voluntarily post to the public GitHub issue tracker or other GitHub interactions. Do not post private conversations, credentials, or personal information. GitHub controls retention and removal of content hosted on its service.
 
-For questions about these practices, use the [support page](../SUPPORT.md).
+For questions about these practices, use the [support page](../README.md#support).

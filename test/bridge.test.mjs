@@ -176,3 +176,22 @@ test('unchanged revisions reuse the same panel and cannot hide a different host 
   bridge.close();
 });
 
+
+test('Desktop actions keep the host and selected branch distinct and surface rejected operations', async () => {
+  const fixture = host((message, emit) => {
+    if (!message.id) return;
+    if (message.method === 'ui/initialize') return emit({jsonrpc:'2.0', id:message.id, result:{}});
+    const result = message.params.name === 'session_tree_sections'
+      ? { _meta:{ desktop:{ sections:[{id:'one',name:'Research'}] } } }
+      : { isError:true, content:[{type:'text',text:'confirm'}] };
+    emit({jsonrpc:'2.0', id:message.id, result});
+  });
+  const bridge = new AppBridge(fixture.window);
+  const scope = { current_thread_id:'root', target_id:'branch' };
+  const page = await bridge.desktop('sections', scope);
+  assert.equal(page.sections[0].name, 'Research');
+  assert.deepEqual(fixture.sent.at(-1).params, { name:'session_tree_sections', arguments:scope });
+  await assert.rejects(bridge.desktop('delete', scope), /confirm/);
+  bridge.close();
+});
+
