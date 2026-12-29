@@ -13,6 +13,7 @@ interface Controller {
 
 export function useSessionTree() {
   const [panel, setPanel] = useState<Panel | null>(null);
+  const [visible, setVisible] = useState(() => !document.hidden);
   const [loading, setLoading] = useState(false);
   const [transitioning, setTransitioning] = useState(true);
   const [familyEpoch, setFamilyEpoch] = useState(0);
@@ -33,15 +34,16 @@ export function useSessionTree() {
       clientLocale = canonicalUiLocale(context.locale) || clientLocale;
       setLocale(canonicalUiLocale(clientLocale || window.openai?.locale || bridge.locale || navigator.language) || 'en');
     }
+    const isVisible = () => !document.hidden && inView;
     function schedule() {
       window.clearTimeout(timer);
-      if (!stopped && !bridge.closed && !document.hidden && inView) {
+      if (!stopped && !bridge.closed && isVisible()) {
         timer = window.setTimeout(() => void load({ background: true }), delay);
       }
     }
     async function load({ refresh = false, background = false, context = false, opening = false }: LoadOptions = {}) {
       if (stopped || bridge.closed) return;
-      if (document.hidden || !inView) {
+      if (!isVisible()) {
         needsOpenCheck = true;
         if (context) { contextDirty = true; epoch++; setTransitioning(true); }
         return;
@@ -109,11 +111,12 @@ export function useSessionTree() {
       selected = undefined; void load({ context: true });
     });
     const onVisibility = () => {
+      setVisible(isVisible());
       window.clearTimeout(timer);
-      if (!document.hidden && inView) void load({ opening: true, background: true });
+      if (isVisible()) void load({ opening: true, background: true });
       else needsOpenCheck = true;
     };
-    const onFocus = () => { if (!document.hidden && inView && !busy && Date.now() - lastCheckedAt >= 5000) void load({ background: true }); };
+    const onFocus = () => { if (isVisible() && !busy && Date.now() - lastCheckedAt >= 5000) void load({ background: true }); };
     const onGlobals = (event: Event) => {
       const next = (event as CustomEvent<{ globals?: { locale?: string } }>).detail?.globals?.locale;
       if (next) applyContext({ locale: next });
@@ -121,8 +124,7 @@ export function useSessionTree() {
     const visibility = new IntersectionObserver(entries => {
       const previous = inView;
       inView = entries.some(entry => entry.isIntersecting);
-      if (!inView) { window.clearTimeout(timer); needsOpenCheck = true; }
-      else if (!previous && !document.hidden) void load({ opening: true, background: true });
+      if (inView !== previous) onVisibility();
     });
     visibility.observe(document.documentElement);
     document.addEventListener('visibilitychange', onVisibility);
@@ -146,7 +148,7 @@ export function useSessionTree() {
   }, []);
 
   return {
-    panel, loading, transitioning, familyEpoch, locale, theme, status,
+    panel, loading, transitioning, visible, familyEpoch, locale, theme, status,
     desktop: useCallback<DesktopRequest>((operation, args) => controller.current?.desktop(operation, args) ?? Promise.reject(new Error('closed')), []),
     refresh: useCallback(() => void controller.current?.load({ refresh: true }), []),
     select: useCallback((id?: string) => controller.current?.select(id), []),

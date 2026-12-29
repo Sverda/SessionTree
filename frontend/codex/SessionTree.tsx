@@ -257,8 +257,8 @@ export function SessionTreeApp() {
           </button>)}</div>
       </section>}
       {panel && tree && geometry && <section id="family" className={panel.group ? 'grouped' : undefined} aria-label={panel.group?.name ?? ui.t('title')} hidden={state.transitioning}>
-        <ThreadActions key={state.familyEpoch} panel={panel} locale={ui.locale} request={state.desktop} refresh={state.refresh} setNotice={setNotice}>
-          <Graph geometry={geometry} ancestors={tree.currentPath} panel={panel} ui={ui} query={deferredQuery} centerRequest={centerRequest} open={state.open} toggle={toggle} onLocate={locate}
+        <ThreadActions key={panel.nativeId + '/' + panel.index.rootId} panel={panel} visible={state.visible && !state.transitioning} locale={ui.locale} request={state.desktop} refresh={state.refresh} setNotice={setNotice}>
+          <Graph key={state.familyEpoch} geometry={geometry} ancestors={tree.currentPath} panel={panel} ui={ui} query={deferredQuery} centerRequest={centerRequest} open={state.open} toggle={toggle} onLocate={locate}
             toolbar={toolbar}/>
         </ThreadActions>
       </section>}

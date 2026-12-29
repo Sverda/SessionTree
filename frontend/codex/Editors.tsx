@@ -32,7 +32,7 @@ export function TitleEditor({ original, suggestion, pending, ...props }: EditorP
   const invalid = !title || title === original || title.length > 160;
   return <form className="editor" onSubmit={event => {
     event.preventDefault();
-    if (!invalid) save({ title });
+    if (!invalid) save({ title, expected_title: original });
   }}>
     <label>{t('Nowy tytuł', 'New title')}
       <input autoFocus dir="auto" maxLength={160} value={value} onFocus={e => e.target.select()}
@@ -60,6 +60,8 @@ export function GroupEditor({ options, ...props }: EditorProps & { options: Grou
   const visible = choices.filter(c => selected.has(c.id) || [c.title, c.workspace, c.id].join(' ').toLocaleLowerCase().includes(needle))
     .sort((a, b) => Number(b.id === root) - Number(a.id === root) ||
       Number(selected.has(b.id)) - Number(selected.has(a.id)) || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
+  const limit = selected.size + 40;
+  const ungroup = t('Rozwiąż grupę', 'Ungroup trees');
   const invalid = selected.size < 2 || !name.trim();
   if (dissolve) return <>
     <p>{t('Rozwiązać grupę? Wszystkie rozmowy i ich rozgałęzienia pozostaną bez zmian.',
@@ -68,7 +70,7 @@ export function GroupEditor({ options, ...props }: EditorProps & { options: Grou
     <div className="dialog-buttons">
       <button disabled={saving} onClick={() => setDissolve(false)}>{t('Wróć', 'Back')}</button>
       <button className="primary" disabled={saving} onClick={() => save({ name: '', roots: [], version })}>
-        {t('Rozwiąż grupę', 'Ungroup trees')}
+        {ungroup}
       </button>
     </div>
   </>;
@@ -86,7 +88,7 @@ export function GroupEditor({ options, ...props }: EditorProps & { options: Grou
         placeholder={t('Szukaj po tytule lub projekcie', 'Search by title or project')} onChange={e => setQuery(e.target.value)}/>
     </label>
     <div className="tree-choices">
-      {visible.slice(0, selected.size + 40).map(choice => <label key={choice.id}>
+      {visible.slice(0, limit).map(choice => <label key={choice.id}>
         <input type="checkbox" checked={selected.has(choice.id)} disabled={choice.id === root || saving}
           onChange={() => {
             const next = new Set(selected);
@@ -94,16 +96,16 @@ export function GroupEditor({ options, ...props }: EditorProps & { options: Grou
             else next.add(choice.id);
             setSelected(next);
           }}/>
-        <span dir="auto">{choice.title}
+        <span dir="auto">{choice.unavailable ? t('Niedostępne drzewo', 'Unavailable tree') : choice.title}
           <small>{choice.id === root ? t('Bieżące drzewo', 'Current tree') : choice.workspace || choice.id}</small>
         </span>
       </label>)}
       {visible.length === selected.size && <p>{t('Brak innych pasujących drzew.', 'No other matching trees.')}</p>}
-      {visible.length > selected.size + 40 && <p>{t('Zawęź wyszukiwanie, aby znaleźć pozostałe drzewa.', 'Refine your search to find other trees.')}</p>}
+      {visible.length > limit && <p>{t('Zawęź wyszukiwanie, aby znaleźć pozostałe drzewa.', 'Refine your search to find other trees.')}</p>}
     </div>
     {error && <p role="alert">{error}</p>}
     <div className="group-footer">
-      {group && <button type="button" disabled={saving} onClick={() => setDissolve(true)}>{t('Rozwiąż grupę', 'Ungroup trees')}</button>}
+      {group && <button type="button" disabled={saving} onClick={() => setDissolve(true)}>{ungroup}</button>}
       <Buttons {...props} disabled={invalid} label={t('Zapisz', 'Save') + ' · ' + selected.size}/>
     </div>
   </form>;

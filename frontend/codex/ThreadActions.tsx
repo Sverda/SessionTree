@@ -53,6 +53,7 @@ function errorText(error: unknown, t: Lang) {
     case 'cli': case 'unsupported': return t('Potrzebna jest zgodna wersja Codexa. Sprawdź instalację.', 'This action requires a compatible Codex installation.');
     case 'generation': return t('Codex nie zwrócił odpowiedzi. Sprawdź połączenie i limit.', 'No response from Codex. Check your connection and usage limit.');
     case 'storage': return t('Nie udało się odczytać lub zapisać danych lokalnych.', 'Cannot read or save local data.');
+    case 'title_conflict': return t('Tytuł zmienił się w innym oknie. Skopiuj swój tekst i otwórz edytor ponownie.', 'The title changed in another window. Copy your text and reopen the editor.');
     case 'conflict': return t('Grupa zmieniła się w innym panelu. Otwórz ją ponownie.', 'Group membership changed. Reopen the group.');
     default: return t('Nie udało się potwierdzić operacji. Odśwież drzewo, aby sprawdzić wynik.', 'Could not confirm the action. Refresh to check the result.');
   }
@@ -74,10 +75,10 @@ export function useThreadMenu(node: SessionNode) {
 
 export function ThreadButtons({node}: {node: SessionNode}) {
   const controls = useThreadControls(node);
-  if (!controls) return null;
+  if (!controls || !node.nativeId) return null;
   const { t, busy, show, openSummary } = controls;
   const loading = busy === node.nativeId;
-  const state = controls.activity?.[node.nativeId!];
+  const state = controls.activity?.[node.nativeId];
   const working = state === 'working';
   const label = loading ? t('Podsumowuję…','Summarizing…') : node.summary
     ? node.summaryStale ? t('Nowe wiadomości','New messages') : t('Podsumowanie','Summary')
@@ -102,65 +103,30 @@ export function ThreadButtons({node}: {node: SessionNode}) {
   </div>;
 }
 
+function groupLabel(panel: Panel, t: Lang) {
+  return panel.group ? t('Edytuj grupę', 'Edit group') : t('Grupuj drzewa', 'Group trees');
+}
+
 export function GroupButton({ panel }: { panel: Panel }) {
   const controls = useContext(Context);
   const node = panel.index.nodes.find(n => n.nativeId === panel.nativeId);
-  if (!controls || !node || node.missing || !panel.index.rootId) return null;
+  if (!controls || !node || node.missing) return null;
+  const hasRoot = panel.index.nodes.some(n => n.id === panel.index.rootId && n.nativeId && !n.missing && !n.subagent);
   const { t, show } = controls;
-  const label = panel.group ? t('Edytuj grupę', 'Edit group') : t('Grupuj drzewa', 'Group trees');
+  const label = groupLabel(panel, t);
   const unavailable = t('Status pracy jest niedostępny.', 'Work status is unavailable.');
-  return <><button className="group-button" aria-haspopup="dialog" title={label}
+  return <>{hasRoot && <button className="group-button" aria-haspopup="dialog" title={label}
     aria-label={panel.group ? label + ' · ' + panel.group.name : label}
     onClick={() => show({ node, view: 'groups' })}>
     <FolderTree size={15}/><span dir="auto">{panel.group?.name ?? label}</span>
     {panel.group && <small>{panel.group.roots.length}</small>}
-  </button>
+  </button>}
   {controls.activity === null && <span className="work-unavailable" role="img" aria-label={unavailable} title={unavailable}><CircleHelp size={13}/></span>}
   </>;
 }
 
-function useActivity(current: string | null, request: DesktopRequest) {
-  const [activity, setActivity] = useState<Activity | null>();
-  useEffect(() => {
-    if (!current) return;
-    let visible = false, disposed = false, pending = false;
-    let timer: number;
-    const poll = async () => {
-      clearTimeout(timer);
-      if (disposed || document.hidden || !visible || pending) return;
-      pending = true;
-      let next: Activity | null = null;
-      try {
-        const response = await request('activity', { current_thread_id: current, target_id: current });
-        next = response.activity ?? null;
-      } catch {
-        // A missing history database must not disable browsing or editing.
-      } finally {
-        pending = false;
-        if (!disposed) {
-          setActivity(old => JSON.stringify(old) === JSON.stringify(next) ? old : next);
-          timer = window.setTimeout(poll, next ? 4000 : 15000);
-        }
-      }
-    };
-    const observer = new IntersectionObserver(entries => {
-      visible = entries.some(entry => entry.isIntersecting);
-      void poll();
-    });
-    observer.observe(document.documentElement);
-    document.addEventListener('visibilitychange', poll);
-    return () => {
-      disposed = true;
-      clearTimeout(timer);
-      observer.disconnect();
-      document.removeEventListener('visibilitychange', poll);
-    };
-  }, [current, request]);
-  return activity;
-}
-
-export function ThreadActions({ panel, locale, request, refresh, setNotice, children }: {
-  panel: Panel; locale: string; request: DesktopRequest; refresh(): void; setNotice(text: string): void; children: ReactNode;
+export function ThreadActions({ panel, visible, locale, request, refresh, setNotice, children }: {
+  panel: Panel; visible: boolean; locale: string; request: DesktopRequest; refresh(): void; setNotice(text: string): void; children: ReactNode;
 }) {
   const t = locale.startsWith('pl') ? polish : english;
   const actions = confirmations(t);
@@ -169,15 +135,38 @@ export function ThreadActions({ panel, locale, request, refresh, setNotice, chil
   const [saving, setSaving] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const current = panel.nativeId;
-  const activity = useActivity(current, request);
+  const [activity, setActivity] = useState<Activity | null>();
   const invoke = useCallback((operation: string, target: string, extra = {}) =>
     request(operation, {current_thread_id: current, target_id: target, ...extra}), [current,request]);
+
+  useEffect(() => {
+    if (!current || !visible) return;
+    let live = true, timer: number;
+    const poll = async () => {
+      const result = await invoke('activity', current).catch(() => null);
+      if (!live) return;
+      const next = result?.activity ?? null;
+      setActivity(old => JSON.stringify(old) === JSON.stringify(next) ? old : next);
+      timer = window.setTimeout(poll, next ? 4000 : 15000);
+    };
+    void poll();
+    return () => { live = false; clearTimeout(timer); };
+  }, [current, visible, invoke]);
+
+  // Keep the draft across group refreshes unless its target has left this panel.
+  useEffect(() => {
+    if (popup && !panel.index.nodes.some(n => n.nativeId === popup.node.nativeId && !n.missing)) {
+      setPopup(undefined);
+      setNotice(errorText(new Error('scope'), t));
+    }
+  }, [popup, panel, setNotice, t]);
 
   const titleTarget = popup?.view === 'rename' && popup.result?.running ? popup.node.nativeId : undefined;
   const onDraft = useEffectEvent((isTitle: boolean, result?: DesktopResult, error?: unknown) => {
     const message = error ? errorText(error, t) : undefined;
     if (isTitle) {
-      setPopup(previous => previous?.view === 'rename' ? { ...previous, result, error: message } : previous);
+      setPopup(previous => previous?.view === 'rename' && previous.node.nativeId === titleTarget
+        ? { ...previous, result, error: previous.error ?? message } : previous);
     } else {
       setBusy(undefined);
       if (message) setNotice(message);
@@ -216,9 +205,10 @@ export function ThreadActions({ panel, locale, request, refresh, setNotice, chil
     return () => window.removeEventListener('resize',position);
   },[popup]);
 
+  const language = { polish: t === polish };
   function openSummary(node: SessionNode) {
     if (node.summary) void show({ node, view: 'summary' });
-    else if (!busy) void apply('summarize', node);
+    else if (!busy) void apply('summarize', node, language);
   }
 
   async function show(next: Popup) {
@@ -231,7 +221,7 @@ export function ThreadActions({ panel, locale, request, refresh, setNotice, chil
       switch (next.view) {
         case 'sections': result = await invoke('sections', id); break;
         case 'groups': result = await invoke('group_options', id); break;
-        case 'rename': result = await invoke('suggest_title', id, { polish: t === polish }); break;
+        case 'rename': result = await invoke('suggest_title', id, language); break;
         default: result = await invoke('prepare', id, { action: next.view });
       }
       setPopup(existing => existing===next ? {...next,result} : existing);
@@ -244,53 +234,42 @@ export function ThreadActions({ panel, locale, request, refresh, setNotice, chil
       }
     }
   }
-  async function saveEdit(values: Record<string, unknown>) {
-    if (!popup?.node.nativeId || saving) return;
-    setSaving(true);
-    try {
-      const rename = popup.view === 'rename';
-      await invoke(rename ? 'rename' : 'save_group', popup.node.nativeId, values);
-      setNotice(rename ? t('Zmieniono tytuł w Codexie.', 'Thread renamed in Codex.')
-        : values.name ? t('Zapisano grupę.', 'Group saved.') : t('Rozwiązano grupę.', 'Trees ungrouped.'));
-      setPopup(undefined);
-      refresh();
-    } catch (error) {
-      setPopup({ ...popup, error: errorText(error, t) });
-    } finally { setSaving(false); }
-  }
 
-  async function apply(operation: Action | 'move' | 'clear_summary' | 'summarize', node: SessionNode, section?: string) {
+  async function apply(
+    operation: Action | 'move' | 'clear_summary' | 'summarize' | 'rename' | 'save_group',
+    node: SessionNode, args: Record<string, unknown> = {},
+  ) {
     if (!node.nativeId || saving) return;
     setSaving(true);
     setNotice('');
+    if (operation === 'summarize') setPopup(undefined);
     try {
-      if (operation === 'summarize') {
-        setPopup(undefined);
-        await invoke(operation, node.nativeId, { polish: t === polish });
-        setBusy(node.nativeId);
-        return;
-      }
-      if (operation === 'move') {
-        await invoke(operation, node.nativeId, { section });
-        setNotice(t('Zmieniono sekcję w Codexie.', 'Codex section updated.'));
-        return;
-      }
-      if (operation === 'clear_summary') {
-        await invoke(operation, node.nativeId);
-        setNotice(t('Usunięto lokalne podsumowanie.', 'Local summary removed.'));
-      } else {
-        const result = await invoke(operation, node.nativeId, { ticket: popup?.result?.ticket });
-        setNotice(result.cleanupFailed
-          ? t('Usunięto wątek, ale nie udało się wyczyścić wszystkich lokalnych danych.', 'Thread deleted. Some local data could not be removed.')
-          : actions[operation].success);
+      const result = await invoke(operation, node.nativeId, args);
+      setPopup(undefined);
+      switch (operation) {
+        case 'summarize': setBusy(node.nativeId); return;
+        case 'move': setNotice(t('Zmieniono sekcję w Codexie.', 'Codex section updated.')); return;
+        case 'clear_summary': setNotice(t('Usunięto lokalne podsumowanie.', 'Local summary removed.')); break;
+        case 'rename': setNotice(t('Zmieniono tytuł w Codexie.', 'Thread renamed in Codex.')); break;
+        case 'save_group':
+          setNotice(args.name ? t('Zapisano grupę.', 'Group saved.') : t('Rozwiązano grupę.', 'Trees ungrouped.'));
+          break;
+        default:
+          setNotice(result.cleanupFailed
+            ? t('Usunięto wątek, ale nie udało się wyczyścić wszystkich lokalnych danych.', 'Thread deleted. Some local data could not be removed.')
+            : actions[operation].success);
       }
       refresh();
     } catch (error) {
-      setNotice(errorText(error, t));
-    } finally {
-      setSaving(false);
-      setPopup(undefined);
-    }
+      const message = errorText(error, t);
+      if (operation === 'rename' || operation === 'save_group') {
+        setPopup(previous => previous && { ...previous, error: message });
+        if (error instanceof Error && error.message === 'title_conflict') refresh();
+      } else {
+        setPopup(undefined);
+        setNotice(message);
+      }
+    } finally { setSaving(false); }
   }
 
   const node = popup?.node;
@@ -301,11 +280,13 @@ export function ThreadActions({ panel, locale, request, refresh, setNotice, chil
   const rename = t('Zmień tytuł', 'Rename thread');
   const titles = {
     menu: node?.title, sections: move, summary: t('Podsumowanie', 'Summary'), rename,
-    groups: panel.group ? t('Edytuj grupę', 'Edit group') : t('Grupuj drzewa', 'Group trees'),
+    groups: groupLabel(panel, t),
     archive: actions.archive.title, restore: actions.restore.title, delete: actions.delete.title,
   };
   const close = () => { if (!saving) setPopup(undefined); };
-  const editor = { t, saving, cancel: close, save: saveEdit, error: popup?.error };
+  const editor = { t, saving, cancel: close, error: popup?.error,
+    save: (values: Record<string, unknown>) => node && apply(view === 'rename' ? 'rename' : 'save_group', node, values),
+  };
   const locked = !!node && node.nativeId === busy;
   return <Context.Provider value={{ t, busy, activity, show, openSummary }}>
     {children}
@@ -341,7 +322,7 @@ export function ThreadActions({ panel, locale, request, refresh, setNotice, chil
           <p>{t('Odświeżenie zużywa część limitu ChatGPT.','Refreshing uses your ChatGPT allowance.')}</p>
           <div className="dialog-buttons">
             <button disabled={saving||locked} onClick={()=>apply('clear_summary', node)}>{t('Usuń skrót','Remove summary')}</button>
-            <button className="primary" disabled={saving||!!busy} onClick={()=>apply('summarize', node)}><RefreshCw size={14}/>{t('Odśwież','Refresh')}</button>
+            <button className="primary" disabled={saving||!!busy} onClick={()=>apply('summarize', node, language)}><RefreshCw size={14}/>{t('Odśwież','Refresh')}</button>
           </div>
         </>}
         {view==='sections' && <div className="section-list">
@@ -349,19 +330,19 @@ export function ThreadActions({ panel, locale, request, refresh, setNotice, chil
           {popup.result?.sections?.map(section=>{
             const pinned=section.name==='Pinned';
             const selected=popup.result?.selected===section.id;
-            return <button key={section.id} disabled={saving||selected} onClick={()=>apply('move', node, section.id)}>
+            return <button key={section.id} disabled={saving||selected} onClick={()=>apply('move', node, { section: section.id })}>
               {pinned ? <Pin size={16}/> : <FolderInput size={16}/>}<span>{pinned?t('Przypięte','Pinned'):section.name}</span>
               {selected && <Check size={16} className="end"/>}
             </button>;
           })}
-          {popup.result?.selected && <button disabled={saving} onClick={()=>apply('move', node, '')}><X size={16}/>{t('Usuń z sekcji','Remove from section')}</button>}
+          {popup.result?.selected && <button disabled={saving} onClick={()=>apply('move', node, { section: '' })}><X size={16}/>{t('Usuń z sekcji','Remove from section')}</button>}
           {popup.result?.sections?.length===0 && <p>{t('Utwórz pierwszą sekcję w Codexie.','Create a section in Codex first.')}</p>}
         </div>}
         {action && <>
           <p>{actions[action].body}</p>
           <div className="dialog-buttons">
             <button disabled={saving} onClick={close}>{t('Anuluj','Cancel')}</button>
-            <button className={action==='delete'?'destructive':'primary'} disabled={saving||!popup.result?.ticket} onClick={()=>apply(action, node)}>
+            <button className={action==='delete'?'destructive':'primary'} disabled={saving||!popup.result?.ticket} onClick={()=>apply(action, node, { ticket: popup.result?.ticket })}>
               {saving?<LoaderCircle className="spin" size={15}/>:actions[action].label}</button>
           </div>
         </>}

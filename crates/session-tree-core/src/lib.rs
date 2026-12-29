@@ -112,25 +112,17 @@ pub fn create_index(records: Vec<Node>, mut issues: Vec<Value>) -> Result<Index>
 }
 
 pub fn family(index: &Index, current: &str) -> Index {
-    let mut result = Index {
-        version: index.version,
-        generated_at: index.generated_at.clone(),
-        nodes: vec![],
-        issues: vec![],
-        root_id: None,
-        current_id: Some(current.into()),
-    };
+    let root = family_root(index, current);
+    forest(index, current, root.as_slice())
+}
+
+pub fn family_root(index: &Index, current: &str) -> Option<String> {
     let by_id: BTreeMap<_, _> = index
         .nodes
         .iter()
         .map(|node| (node.id.as_str(), node))
         .collect();
-    let Some(mut root) = by_id.get(current).copied() else {
-        result.nodes.clear();
-        result.issues.clear();
-        result.root_id = None;
-        return result;
-    };
+    let mut root = *by_id.get(current)?;
     let mut seen = BTreeSet::new();
     while let Some(parent) = root.parent_id.as_deref().and_then(|id| by_id.get(id)) {
         if !seen.insert(root.id.as_str()) {
@@ -138,6 +130,11 @@ pub fn family(index: &Index, current: &str) -> Index {
         }
         root = parent;
     }
+    Some(root.id.clone())
+}
+
+/// The first root belongs to the current thread. Include every selected branch once.
+pub fn forest(index: &Index, current: &str, roots: &[String]) -> Index {
     let mut children: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
     for node in &index.nodes {
         if let Some(parent) = node.parent_id.as_deref() {
@@ -145,7 +142,7 @@ pub fn family(index: &Index, current: &str) -> Index {
         }
     }
     let mut selected = BTreeSet::new();
-    let mut pending = vec![root.id.as_str()];
+    let mut pending: Vec<_> = roots.iter().map(String::as_str).collect();
     while let Some(id) = pending.pop() {
         if selected.insert(id)
             && let Some(children) = children.get(id)
@@ -153,20 +150,28 @@ pub fn family(index: &Index, current: &str) -> Index {
             pending.extend(children);
         }
     }
-    result.root_id = Some(root.id.clone());
-    result.nodes = index
+    let nodes = index
         .nodes
         .iter()
         .filter(|node| selected.contains(node.id.as_str()))
         .cloned()
         .collect();
-    result.issues = index
+    let issues = index
         .issues
         .iter()
-        .filter(|issue| issue["id"].as_str().is_none_or(|id| selected.contains(id)))
+        .filter(|issue| {
+            !roots.is_empty() && issue["id"].as_str().is_none_or(|id| selected.contains(id))
+        })
         .cloned()
         .collect();
-    result
+    Index {
+        version: index.version,
+        generated_at: index.generated_at.clone(),
+        nodes,
+        issues,
+        root_id: roots.first().cloned(),
+        current_id: Some(current.into()),
+    }
 }
 
 pub fn conversation_index(index: &Index) -> Index {

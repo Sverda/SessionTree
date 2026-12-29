@@ -277,30 +277,24 @@ fn native_id(value: &Value) -> Result<String> {
         .context("客户端未提供有效的对话 ID。")?;
     Ok(value.to_lowercase())
 }
+fn optional_id(value: &Value) -> Result<Option<String>> {
+    if value.is_null() {
+        Ok(None)
+    } else {
+        native_id(value).map(Some)
+    }
+}
 fn panel_snapshot(
     index: &Index,
-    meta: &Value,
-    selected: &Value,
+    host: Option<&str>,
+    selected: Option<&str>,
     groups: &[groups::Group],
 ) -> Result<Value> {
     let index = conversation_index(index);
-    let host = if meta["threadId"].is_null() {
-        None
-    } else {
-        Some(native_id(&meta["threadId"])?)
-    };
-    let selected = if selected.is_null() {
-        None
-    } else {
-        Some(native_id(selected)?)
-    };
-    if host.is_some() && selected.is_some() && host != selected {
-        bail!("当前对话已经切换，请重新载入会话树。");
-    }
-    if let Some(selected) = &selected
+    if let Some(selected) = selected
         && host.is_none()
         && !index.nodes.iter().any(|node| {
-            node.agent == "codex" && node.native_id.as_ref() == Some(selected) && !node.missing
+            node.agent == "codex" && node.native_id.as_deref() == Some(selected) && !node.missing
         })
     {
         bail!("所选会话不在本机索引中，请刷新后重试。");
@@ -313,10 +307,8 @@ fn panel_snapshot(
         "choose"
     };
     let native = host.or(selected);
-    let (family, group) = if let Some(id) = &native {
-        let mut selected = family(&index, &key(id));
-        let group = groups::expand(&index, &mut selected, groups);
-        (selected, group)
+    let (family, group) = if let Some(id) = native {
+        groups::select(&index, &key(id), groups)
     } else {
         (index, None)
     };
@@ -384,21 +376,15 @@ impl Server {
             let opening = name != "session_tree_panel_data"
                 || args["refresh"] == true
                 || args["open_check"] == true;
-            let host = if meta["threadId"].is_null() {
-                None
-            } else {
-                Some(native_id(&meta["threadId"])?)
-            };
-            let chosen = if args["current_thread_id"].is_null() {
-                None
-            } else {
-                Some(native_id(&args["current_thread_id"])?)
-            };
+            let host = optional_id(&meta["threadId"])?;
+            let chosen = optional_id(&args["current_thread_id"])?;
             if host.is_some() && chosen.is_some() && host != chosen {
                 bail!("当前对话已经切换，请重新载入会话树。");
             }
             let groups = groups::for_panel(self.service.path.parent().context("storage")?);
             let scope = serde_json::to_string(&(&host, &chosen, &groups))?;
+            let snapshot =
+                |index: &Index| panel_snapshot(index, host.as_deref(), chosen.as_deref(), &groups);
             let same_scope = self
                 .cached_panel
                 .as_ref()
@@ -431,14 +417,14 @@ impl Server {
                 }
                 panel.clone()
             } else {
-                panel_snapshot(&index, meta, &args["current_thread_id"], &groups)?
+                snapshot(&index)?
             };
             let mut selected: Index = serde_json::from_value(panel["index"].clone())?;
             if panel["mode"] != "choose" && self.service.observe_index(&selected) {
                 let fresh = self.service.refresh(false)?;
                 if !Arc::ptr_eq(&fresh, &index) {
                     index = fresh;
-                    panel = panel_snapshot(&index, meta, &args["current_thread_id"], &groups)?;
+                    panel = snapshot(&index)?;
                     selected = serde_json::from_value(panel["index"].clone())?;
                 }
             }

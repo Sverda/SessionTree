@@ -18,7 +18,9 @@ export const desktopTools = [
   action('activity', 'Check the latest turn status in the visible trees', {}, { readOnlyHint: true }),
   action('suggest_title', 'Suggest a thread title using ChatGPT', { polish: { type: 'boolean' } }, { openWorldHint: true }),
   action('title_status', 'Check the title suggestion', {}, { readOnlyHint: true }),
-  action('rename', 'Save the accepted Codex thread title', { title: { type: 'string', minLength: 1, maxLength: 160 } }),
+  action('rename', 'Save the accepted Codex thread title', {
+    title: { type: 'string', minLength: 1, maxLength: 160 }, expected_title: { type: 'string', maxLength: 240 },
+  }),
   action('group_options', 'List local trees available to group', {}, { readOnlyHint: true }),
   action('save_group', 'Update local links between trees', {
     name: { type: 'string', maxLength: 80 }, roots: { type: 'array', items: id }, version: ticket,

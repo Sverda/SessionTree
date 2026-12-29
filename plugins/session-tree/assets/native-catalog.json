@@ -501,12 +501,17 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 160
+          },
+          "expected_title": {
+            "type": "string",
+            "maxLength": 240
           }
         },
         "required": [
           "current_thread_id",
           "target_id",
-          "title"
+          "title",
+          "expected_title"
         ],
         "additionalProperties": false
       },

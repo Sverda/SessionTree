@@ -33,7 +33,7 @@ export interface GroupOptions {
   group?: TreeGroup | null;
   root: string;
   version: string;
-  choices: { id: string; title: string; workspace?: string; updatedAt?: string }[];
+  choices: { id: string; title?: string; unavailable?: boolean; workspace?: string; updatedAt?: string }[];
 }
 export type Lang = (pl: string, en: string) => string;
 

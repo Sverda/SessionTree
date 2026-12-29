@@ -87,8 +87,20 @@ fn visible_id(node: &Value) -> Option<&str> {
         .then_some(id)
 }
 
+fn check_title(expected: &Value, node: &Value, live: &Value) -> Result<()> {
+    // Unnamed threads use the local index's fallback title.
+    let actual = live["name"].as_str().filter(|name| !name.is_empty());
+    let expected = expected.as_str().context("scope")?;
+    if node["title"] != expected
+        || actual.is_some_and(|name| session_tree_codex::display_title(name) != expected)
+    {
+        bail!("title_conflict")
+    }
+    Ok(())
+}
+
 impl Desktop {
-    fn running(&self, id: &str) -> bool {
+    fn summarizing(&self, id: &str) -> bool {
         self.job.as_ref().is_some_and(|job| {
             job.kind == Draft::Summary && job.id == id && !job.task.is_finished()
         })
@@ -103,7 +115,7 @@ impl Desktop {
                 let Some(id) = visible_id(node) else {
                     continue;
                 };
-                let active = self.running(id);
+                let active = self.summarizing(id);
                 if let Some(record) = saved(data, id) {
                     node["summaryStale"] =
                         json!(record["fingerprint"] != signature(&node["latestMessages"]));
@@ -138,16 +150,20 @@ impl Desktop {
             .transpose()?;
         let source = service.adapter.summary_source(&target)?;
         let home = service.adapter.home().to_owned();
-        let file = path(data, &target);
-        let fingerprint = signature(&node["latestMessages"]);
+        let cache = guard.map(|lock| {
+            (
+                lock,
+                path(data, &target),
+                signature(&node["latestMessages"]),
+            )
+        });
         let title = node["title"].clone();
         let id = target.clone();
         let task = std::thread::spawn(move || {
-            let _guard = guard;
             let messages = session_tree_codex::summary_messages(&source, &id).context("no_text")?;
             let mut client = Client::start(&home, 110)?;
             let text = client.generate(json!({"title":title,"messages":messages}), polish, kind)?;
-            if kind == Draft::Summary {
+            if let Some((_lock, file, fingerprint)) = cache {
                 write_json(
                     &file,
                     &json!({"id":id,"text":text,"fingerprint":fingerprint}),
@@ -165,12 +181,12 @@ impl Desktop {
     }
 
     fn draft_status(&mut self, data: &Path, target: &str, kind: Draft) -> Result<Value> {
-        if self
+        if let Some(job) = self
             .job
             .as_ref()
-            .is_some_and(|job| job.id == target && job.kind == kind)
+            .filter(|job| job.id == target && job.kind == kind)
         {
-            if self.job.as_ref().is_some_and(|job| !job.task.is_finished()) {
+            if !job.task.is_finished() {
                 return Ok(json!({"running":true}));
             }
             let job = self.job.take().context("generation")?;
@@ -235,19 +251,20 @@ impl Desktop {
         if panel["nativeId"] != host || panel["mode"] == "choose" {
             bail!("scope")
         }
-        let node = panel["index"]["nodes"]
-            .as_array()
-            .context("scope")?
+        let nodes = panel["index"]["nodes"].as_array().context("scope")?;
+        let node = nodes
             .iter()
             .find(|node| visible_id(node) == Some(target.as_str()))
             .context("scope")?;
         let data = service.path.parent().context("storage")?;
         let home = service.adapter.home();
+        if !matches!(operation, "group_options" | "save_group") {
+            let single = (operation != "activity").then_some(target.as_str());
+            groups::check_links(data, panel, single)?;
+        }
         match operation {
             "activity" => {
-                let ids = panel["index"]["nodes"]
-                    .as_array()
-                    .context("scope")?
+                let ids = nodes
                     .iter()
                     .filter(|node| node["archived"] != true)
                     .filter_map(visible_id);
@@ -263,19 +280,20 @@ impl Desktop {
                 };
                 self.start_draft(service, data, node, target, args["polish"] == true, kind)
             }
-            "group_options" | "save_group" => {
-                groups::manage(service, panel, args, operation == "save_group")
-            }
+            "group_options" => groups::manage(service, panel, None),
+            "save_group" => groups::manage(service, panel, Some(args)),
             "rename" => {
                 let title = args["title"].as_str().context("scope")?.trim();
                 if title.is_empty() || title.chars().any(char::is_control) {
                     bail!("scope")
                 }
-                let (mut client, _) = Client::for_thread(home, &target)?;
+                let _guard = lock_thread(data, &target)?;
+                let (mut client, live) = Client::for_thread(home, &target)?;
+                check_title(&args["expected_title"], node, &live)?;
                 client.rename(&target, title)?;
                 Ok(json!({}))
             }
-            _ if self.running(&target) => bail!("busy"),
+            _ if self.summarizing(&target) => bail!("busy"),
             "clear_summary" => {
                 let _guard = lock_thread(data, &target)?;
                 remove_cached(&path(data, &target))?;
@@ -356,6 +374,16 @@ mod tests {
             "mode":"current", "nativeId":ROOT,
             "index":{"nodes":[{"id":key(ROOT),"nativeId":ROOT},{"id":key(CHILD),"nativeId":CHILD}]}
         })
+    }
+
+    #[test]
+    fn title_changes_since_opening_the_editor_are_not_overwritten() {
+        let expected = json!("Original");
+        let node = json!({"title":"Original"});
+        assert!(check_title(&expected, &node, &json!({"name":null})).is_ok());
+        assert!(check_title(&expected, &node, &json!({"name":"Original"})).is_ok());
+        assert!(check_title(&expected, &node, &json!({"name":"New"})).is_err());
+        assert!(check_title(&json!("Stale"), &node, &json!({})).is_err());
     }
 
     #[test]

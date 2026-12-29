@@ -2,7 +2,7 @@
 mod activity;
 mod changes;
 pub mod preview;
-use anyhow::{Result, bail};
+use anyhow::{Context, Result, bail};
 use changes::{ChangeTracker, Changes, path_key};
 use chrono::{DateTime, SecondsFormat, Utc};
 use preview::{PreviewState, Previews};
@@ -40,7 +40,7 @@ fn first<'a>(items: &[&'a str]) -> &'a str {
         .find(|value| !value.is_empty())
         .unwrap_or("")
 }
-fn clip(value: &str) -> String {
+pub fn display_title(value: &str) -> String {
     if value.chars().count() > 240 {
         value.chars().take(239).collect::<String>() + "…"
     } else {
@@ -312,14 +312,16 @@ impl CodexAdapter {
         &self.home
     }
 
+    fn rollout_path(&self, id: &str) -> Option<&Path> {
+        self.cache.iter().find_map(|(path, item)| {
+            (item.record.native_id.as_deref() == Some(id) && !item.record.subagent)
+                .then_some(path.as_path())
+        })
+    }
+
     /// Resolve a session by index identity, never by a path supplied by the UI.
     pub fn summary_source(&self, id: &str) -> Result<PathBuf> {
-        let Some((path, _)) = self.cache.iter().find(|(_, item)| {
-            item.record.native_id.as_deref() == Some(id) && !item.record.subagent
-        }) else {
-            bail!("no_text")
-        };
-        let path = path.canonicalize()?;
+        let path = self.rollout_path(id).context("no_text")?.canonicalize()?;
         let root = self.home.canonicalize()?;
         if !["sessions", "archived_sessions"]
             .iter()
@@ -661,7 +663,7 @@ impl CodexAdapter {
                     } else {
                         None
                     },
-                    title: clip(first(&[
+                    title: display_title(first(&[
                         text(row, "name"),
                         text(name, "thread_name"),
                         text(row, "title"),
@@ -737,7 +739,7 @@ impl CodexAdapter {
                 id: key(&id),
                 agent: "codex".into(),
                 native_id: Some(id.clone()),
-                title: clip(first(&[
+                title: display_title(first(&[
                     text(&row, "name"),
                     text(name, "thread_name"),
                     text(&row, "title"),

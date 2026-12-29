@@ -35,14 +35,11 @@ impl CodexAdapter {
             }
             // Unclosed turns can survive an app crash. File activity alone never starts a badge.
             let recent = started.is_some_and(|time| time >= cutoff)
-                || self.cache.iter().any(|(path, entry)| {
-                    entry.record.native_id.as_deref() == Some(id)
-                        && fs::metadata(path)
-                            .and_then(|m| m.modified())
-                            .ok()
-                            .and_then(|time| time.elapsed().ok())
-                            .is_some_and(|age| age < FRESH_FOR)
-                });
+                || self
+                    .rollout_path(id)
+                    .and_then(|path| fs::metadata(path).and_then(|m| m.modified()).ok())
+                    .and_then(|time| time.elapsed().ok())
+                    .is_some_and(|age| age < FRESH_FOR);
             activity.insert(
                 id.into(),
                 json!(if recent { "working" } else { "uncertain" }),
