@@ -28,7 +28,7 @@ const markup = html.replace(/<script\b[^>]*>[\s\S]*?<\/script>/gi, '');
 assert.ok(!/<script\b[^>]*\bsrc=|<link\b[^>]*href=/.test(markup), 'UI still requests external build assets');
 await writeFile(join(root, 'plugins/session-tree/assets/panel.html'), html);
 const notices = [];
-for (const name of ['react', 'react-dom', 'scheduler']) {
+for (const name of ['react', 'react-dom', 'scheduler', 'lucide-react']) {
   const packageRoot = join(root, 'node_modules', name);
   const manifest = JSON.parse(await readFile(join(packageRoot, 'package.json'), 'utf8'));
   notices.push(name + ' ' + manifest.version + '\n\n' + await readFile(join(packageRoot, 'LICENSE'), 'utf8'));

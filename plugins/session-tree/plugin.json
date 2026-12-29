@@ -1,27 +1,27 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "session-tree",
-  "version": "0.7.1",
-  "description": "Browse local Codex conversations and forks as a searchable tree.",
+  "version": "0.7.2-desktop.1",
+  "description": "Browse local Codex conversations as a responsive map or an indented sidebar tree.",
   "extensions": {
     "com.openai": {
       "interface": {
-        "displayName": "SessionTree",
+        "displayName": "SessionTree Desktop",
         "logo": "./assets/session-tree.png",
         "composerIcon": "./assets/session-tree.svg",
-        "shortDescription": "Map branches, clarify thoughts",
-        "longDescription": "Explore the source and forks of your current Codex conversation in a searchable left-to-right tree. Recent user and Codex message excerpts appear on each card. Pan, zoom, collapse branches, locate the current chat, and open available conversations. Archived conversations stay visible without navigation. The UI follows the client language. Open from New tab > More tools > Session Tree in the conversation side pane; no chat prompt or Skill invocation is required. Native Rust packages are provided separately for Windows x64, Apple Silicon Mac and Intel Mac; no Node.js installation is required. It reads local Codex conversations; cloud-only and remote-host conversations are not supported, and subagent chats are hidden from the normal graph. The plugin stores its index in its own data directory and does not modify original conversations.",
+        "shortDescription": "Explore a conversation map or a compact sidebar tree",
+        "longDescription": "A desktop fork of SessionTree by ether-zhang. Explore local Codex conversations and nested branches in a searchable map, or narrow the pane for an indented list. Use New tab > More tools > Session Tree. The theme and language follow the client. The Windows x64 package runs locally without Node.js. Archived conversations stay visible with navigation disabled. Cloud-only and remote-host conversations are unsupported. Subagent chats are hidden. The plugin writes its own index without modifying original conversations.",
         "category": "Productivity",
         "capabilities": [
           "Read",
           "Write"
         ],
         "brandColor": "#18756c",
-        "developerName": "ether-zhang",
-        "websiteURL": "https://github.com/ether-zhang/SessionTree",
-        "supportURL": "https://github.com/ether-zhang/SessionTree/blob/main/SUPPORT.md",
-        "privacyPolicyURL": "https://github.com/ether-zhang/SessionTree/blob/main/docs/PRIVACY.md",
-        "termsOfServiceURL": "https://github.com/ether-zhang/SessionTree/blob/main/docs/TERMS.md"
+        "developerName": "Sverda",
+        "websiteURL": "https://github.com/Sverda/SessionTree",
+        "supportURL": "https://github.com/Sverda/SessionTree#support",
+        "privacyPolicyURL": "https://github.com/Sverda/SessionTree/blob/desktop/docs/PRIVACY.md",
+        "termsOfServiceURL": "https://github.com/Sverda/SessionTree/blob/desktop/docs/TERMS.md"
       },
       "review": {
         "prompts": [
@@ -85,7 +85,7 @@
       },
       "publication": {
         "countries": [],
-        "release_notes": "Remove filesystem watchers, event queues and background scans. Check data on opening and use read-only SQLite version checks while the panel is visible. Reuse cached relationships and panels, read excerpts only for the selected tree, and bound excerpt work per request."
+        "release_notes": "Desktop theme, responsive sidebar, readable auto-fit and embedded Lucide icons. Based on SessionTree 0.7.1."
       }
     }
   },
@@ -94,7 +94,7 @@
     "email": "49590336+ether-zhang@users.noreply.github.com",
     "url": "https://github.com/ether-zhang"
   },
-  "homepage": "https://github.com/ether-zhang/SessionTree",
-  "repository": "https://github.com/ether-zhang/SessionTree",
+  "homepage": "https://github.com/Sverda/SessionTree",
+  "repository": "https://github.com/Sverda/SessionTree",
   "license": "MIT"
 }

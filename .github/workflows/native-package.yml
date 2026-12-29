@@ -2,7 +2,8 @@ name: Native plugin packages
 
 on:
   push:
-    branches: [main, codex/rust-backend]
+    branches: [desktop]
+    paths-ignore: ['**.md', 'docs/**']
   workflow_dispatch:
 
 permissions:
@@ -16,10 +17,6 @@ jobs:
         include:
           - runner: windows-latest
             platform: windows-x64
-          - runner: macos-latest
-            platform: macos-arm64
-          - runner: macos-15-intel
-            platform: macos-x64
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     steps:
@@ -53,6 +50,7 @@ jobs:
       - name: Verify native package in an isolated Codex profile
         run: npm run verify:release
       - uses: actions/upload-artifact@v7.0.2
+        if: ${{ !cancelled() }}
         with:
           name: session-tree-${{ matrix.platform }}
           path: |

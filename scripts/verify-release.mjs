@@ -59,7 +59,7 @@ async function main() {
     if (process.platform === 'darwin') assert.ok((await stat(join(plugin, metadata.entry))).mode & 0o111);
     await mkdir(join(repository, '.agents/plugins'), { recursive: true });
     await writeFile(join(repository, '.agents/plugins/marketplace.json'), JSON.stringify({
-      name: 'session-tree', plugins: [{ name: 'session-tree', source: { source: 'local', path: './plugins/session-tree' } }],
+      name: metadata.marketplace, plugins: [{ name: 'session-tree', source: { source: 'local', path: './plugins/session-tree' } }],
     }));
     await writeFile(join(repository, '.gitattributes'), '* -text\n');
     const gitConfig = join(work, 'empty.gitconfig'); await writeFile(gitConfig, '');
@@ -82,10 +82,10 @@ async function main() {
     command('git', ['-C', repository, 'checkout', 'main']);
     cli(['plugin', 'marketplace', 'add', 'https://session-tree.invalid/marketplace.git', '--ref', releaseRef,
       '--sparse', '.agents/plugins', '--sparse', 'plugins/session-tree', '--json']);
-    cli(['plugin', 'add', 'session-tree@session-tree', '--json']);
-    const installed = cli(['plugin', 'list', '--json']).installed.find(plugin => plugin.pluginId === 'session-tree@session-tree');
+    cli(['plugin', 'add', manifest.name + '@' + metadata.marketplace, '--json']);
+    const installed = cli(['plugin', 'list', '--json']).installed.find(plugin => plugin.pluginId === manifest.name + '@' + metadata.marketplace);
     assert.equal(installed?.enabled, true); assert.equal(installed.version, source.version);
-    const installedRoot = join(home, 'plugins/cache/session-tree/session-tree', source.version);
+    const installedRoot = join(home, 'plugins/cache', metadata.marketplace, manifest.name, source.version);
     for (const [file, expected] of Object.entries(metadata.files).filter(([file]) => file.startsWith('plugins/session-tree/'))) {
       assert.equal(await hash(join(installedRoot, file.slice('plugins/session-tree/'.length))), expected, 'Installed ' + file);
     }
@@ -131,12 +131,12 @@ async function main() {
       checks.push('macOS Mach-O architecture and system-only dynamic library imports are verified.');
     }
     checks.push('The native executable starts with Node and Rust tools absent from PATH.');
-    const ids = ['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002'];
+    const ids = [1, 2, 3, 4].map(number => '00000000-0000-4000-8000-00000000000' + number);
     const sessions = join(home, 'sessions/2026/10/25'); await mkdir(sessions, { recursive: true });
     const paths = ids.map((id, index) => join(sessions, 'rollout-' + id + '.jsonl' + (index ? '.zst' : '')));
     for (let index = 0; index < ids.length; index++) {
       const content = [
-        { type: 'session_meta', payload: { id: ids[index], timestamp: '2026-10-25T00:00:00Z', cwd: work, source: 'vscode', ...(index ? { forked_from_id: ids[0] } : {}) } },
+        { type: 'session_meta', payload: { id: ids[index], timestamp: '2026-10-25T00:00:00Z', cwd: work, source: 'vscode', ...(index ? { forked_from_id: ids[index - 1] } : {}) } },
         { type: 'event_msg', payload: { type: 'user_message', message: 'Native package fixture' } },
         { type: 'event_msg', payload: { type: 'agent_message', message: 'React tree fixture' } },
       ].map(item => JSON.stringify(item)).join('\n') + '\n';
@@ -150,7 +150,7 @@ async function main() {
     const requests = [
       { method: 'initialize', params: { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'native-package-check', version: '1' } } },
       { method: 'tools/list' }, { method: 'resources/read', params: { uri: 'ui://session-tree/conversation-button.html' } },
-      { method: 'tools/call', params: { name: 'open_session_tree_button', arguments: {}, _meta: { threadId: ids[1] } } },
+      { method: 'tools/call', params: { name: 'open_session_tree_button', arguments: {}, _meta: { threadId: ids.at(-1) } } },
     ];
     const replies = run(transport.command, transport.args, { cwd: transport.cwd, env: launchEnv,
       input: requests.map((request, index) => JSON.stringify({ jsonrpc: '2.0', id: index + 1, ...request })).join('\n') + '\n',
@@ -160,12 +160,18 @@ async function main() {
     assert.equal(replies[0].result.serverInfo.version, source.version);
     assert.ok(replies[2].result.contents[0].text.includes('<script type="module">'));
     assert.ok(replies[2].result.contents[0].text.includes('id="root"'));
+    assert.ok(replies[2].result.contents[0].text.includes('#101112'));
     const tree = replies[3].result._meta.sessionTreePanel.index;
-    assert.equal(tree.currentId, 'codex:' + ids[1]); assert.equal(tree.nodes.length, 2);
+    assert.equal(tree.currentId, 'codex:' + ids.at(-1));
+    assert.equal(tree.nodes.length, ids.length);
+    for (let i = 1; i < ids.length; ++i) {
+      assert.equal(tree.nodes.find(node => node.nativeId === ids[i])?.parentId, 'codex:' + ids[i - 1]);
+    }
+    checks.push('The Desktop panel includes the dark palette and preserves all three parent links when opened on a nested conversation.');
     assert.ok(tree.nodes.some(node => node.latestMessages.user === 'Native package fixture'));
     checks.push('The packaged MCP serves the self-contained React document and indexes SQLite, plain and Zstandard-compressed synthetic conversations.');
-    command(codex, ['plugin', 'remove', 'session-tree@session-tree']);
-    command(codex, ['plugin', 'marketplace', 'remove', 'session-tree']);
+    command(codex, ['plugin', 'remove', manifest.name + '@' + metadata.marketplace]);
+    command(codex, ['plugin', 'marketplace', 'remove', metadata.marketplace]);
     checks.push('Uninstall succeeds in the isolated profile; no real account or model API is used.');
     const report = { passed: true, version: source.version, target, archiveSha256, checkedAt: new Date().toISOString(),
       backend: 'rust', checks, nativeDesktopImportVerified: false,

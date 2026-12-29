@@ -1,5 +1,6 @@
-import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent, PointerEvent, ReactNode } from 'react';
+import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from 'react';
+import { ChevronDown, ChevronRight, LocateFixed, MessageCircle, Minus, Plus, RefreshCw, Scan, Search } from 'lucide-react';
 import { selectTree } from '../../plugins/session-tree/src/core/tree.mjs';
 import { horizontalTree, horizontalEdgePath } from '../../plugins/session-tree/src/core/layout.mjs';
 import { panelChoices, panelNodeUrl } from '../../plugins/session-tree/src/ui/codex/panel-model.mjs';
@@ -11,6 +12,12 @@ import type { Geometry, Panel, PositionedNode, SessionNode, View } from './types
 
 type UI = ReturnType<typeof createI18n>;
 const clamp = (scale: number) => Math.max(.2, Math.min(2, scale));
+const sidebar = window.matchMedia('(max-width: 720px)');
+function watchSidebar(change: () => void) {
+  sidebar.addEventListener('change', change);
+  return () => sidebar.removeEventListener('change', change);
+}
+const isSidebar = () => sidebar.matches;
 
 function Heading({ node, active, mode, ui }: { node: SessionNode; active?: boolean; mode: Panel['mode']; ui: UI }) {
   return <span className="node-heading">
@@ -27,23 +34,29 @@ function Previews({ node, ui }: { node: SessionNode; ui: UI }) {
     {lines.map((line: string, index: number) => <span className="message-line" key={index}>{line}</span>)}
   </span>;
 }
-const Card = memo(function Card({ item, active, ancestor, mode, ui, open, toggle }: {
-  item: PositionedNode; active: boolean; ancestor: boolean; mode: Panel['mode']; ui: UI;
+const Card = memo(function Card({ item, active, ancestor, compact, mode, ui, open, toggle }: {
+  item: PositionedNode; active: boolean; ancestor: boolean; compact: boolean; mode: Panel['mode']; ui: UI;
   open(node: SessionNode): void; toggle(id: string): void;
 }) {
   const { node, depth, hasChildren, folded } = item;
   const title = node.missing ? ui.t('none') : node.title;
+  const Toggle = compact ? (folded ? ChevronRight : ChevronDown) : (folded ? Plus : Minus);
+  const position: CSSProperties = compact ? { '--depth': Math.min(depth, 8) } as CSSProperties :
+    { left: item.x, top: item.y, width: item.width, height: item.height };
   const className = 'node' + (active ? ' current' : ancestor ? ' ancestor' : '') +
     (node.contextOnly ? ' context' : '') + (node.archived ? ' archived' : '');
   return <div className="graph-card" role="treeitem" aria-level={depth + 1}
     aria-expanded={hasChildren ? !folded : undefined}
-    style={{ left: item.x, top: item.y, width: item.width, height: item.height }}>
+    style={position}>
     <button type="button" className={className} disabled={!panelNodeUrl(node)} aria-current={active ? 'page' : undefined}
       title={title + '\n' + messagePreviewLines(node, ui.t).join('\n')} onClick={() => open(node)}>
+      {compact && !hasChildren && <MessageCircle className="leaf" aria-hidden="true" size={15}/>}
       <span className="node-text"><Heading node={node} active={active} mode={mode} ui={ui}/><Previews node={node} ui={ui}/></span>
     </button>
     {hasChildren && <button type="button" className="collapse" data-node-id={node.id}
-      aria-label={ui.t(folded ? 'expand' : 'collapse') + ' ' + title} onClick={() => toggle(node.id)}>{folded ? '+' : '−'}</button>}
+      aria-label={ui.t(folded ? 'expand' : 'collapse') + ' ' + title} onClick={() => toggle(node.id)}>
+      <Toggle aria-hidden="true" size={compact ? 16 : 13}/>
+    </button>}
   </div>;
 });
 
@@ -53,6 +66,7 @@ const Graph = memo(function Graph({ geometry, panel, ui, query, centerRequest, t
   open(node: SessionNode): void; toggle(id: string): void;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
+  const compact = useSyncExternalStore(watchSidebar, isSidebar);
   const [view, setView] = useState<View>({ x: 0, y: 0, scale: 1 });
   const currentView = useRef(view); currentView.current = view;
   const geometryRef = useRef(geometry); geometryRef.current = geometry;
@@ -77,11 +91,19 @@ const Graph = memo(function Graph({ geometry, panel, ui, query, centerRequest, t
     const el = viewport.current, graph = geometryRef.current;
     if (el) center(graph.nodes.find(item => item.node.id === currentId.current) || graph.nodes[0], Math.min(1, (el.clientWidth - 36) / 248));
   }
-  function fit() {
+  function fit(graph = geometryRef.current) {
     const el = viewport.current;
-    if (!el || !geometry.nodes.length) return;
-    const scale = Math.max(.2, Math.min(1.2, (el.clientWidth - 16) / geometry.width, (el.clientHeight - 16) / geometry.height));
-    setView({ scale, x: (el.clientWidth - geometry.width * scale) / 2, y: (el.clientHeight - geometry.height * scale) / 2 });
+    if (!el?.clientWidth || !el.clientHeight || !graph.nodes.length) return;
+    const scale = Math.max(.2, Math.min(1.2, (el.clientWidth - 16) / graph.width, (el.clientHeight - 16) / graph.height));
+    setView({ scale, x: (el.clientWidth - graph.width * scale) / 2, y: (el.clientHeight - graph.height * scale) / 2 });
+    centered.current = true;
+  }
+  function initialView() {
+    const el = viewport.current, graph = geometryRef.current;
+    if (!el || !el.clientHeight || !el.clientWidth) return;
+    // Keep the current chat readable even when its entire family would be tiny.
+    if (el.clientWidth >= 920 && Math.min(el.clientWidth / graph.width, el.clientHeight / graph.height) >= .7) fit(graph);
+    else locate();
   }
   function zoom(factor: number, x?: number, y?: number) {
     const el = viewport.current;
@@ -91,22 +113,37 @@ const Graph = memo(function Graph({ geometry, panel, ui, query, centerRequest, t
     setView({ scale, x: x - (x - old.x) * ratio, y: y - (y - old.y) * ratio });
   }
   useLayoutEffect(() => {
+    if (compact) {
+      centered.current = false;
+      lastRequest.current = centerRequest;
+      lastQuery.current = query;
+      return;
+    }
     if (!centered.current || centerRequest !== lastRequest.current) {
-      locate();
+      if (!centered.current) initialView();
+      else locate();
       if (!query.trim() || geometry.nodes.some(item => item.node.id === panel.index.currentId)) lastRequest.current = centerRequest;
     }
     else if (query !== lastQuery.current && query.trim()) center(geometry.nodes.find(item => !item.node.contextOnly), Math.min(1, currentView.current.scale));
     lastQuery.current = query;
-  }, [geometry, centerRequest, query]);
+  }, [geometry, centerRequest, query, compact]);
+  useLayoutEffect(() => {
+    if (!compact || !viewport.current) return;
+    const target = query.trim() ? '.node:not(.context)' : '.node.current';
+    viewport.current.querySelector(target)?.scrollIntoView({ block: 'nearest' });
+  }, [compact, panel.index.currentId, centerRequest, query]);
   useEffect(() => {
     const el = viewport.current;
-    if (!el) return;
+    if (!el || compact) return;
     let size: { width: number; height: number } | undefined;
     const resize = new ResizeObserver(() => {
       const next = { width: el.clientWidth, height: el.clientHeight };
       if (!next.width || !next.height) return;
-      if (!centered.current && geometryRef.current.nodes.length) locate();
-      else if (size) setView(old => ({ ...old, x: old.x + (next.width - size!.width) / 2, y: old.y + (next.height - size!.height) / 2 }));
+      if (!centered.current && geometryRef.current.nodes.length) initialView();
+      else if (size) {
+        const previous = size;
+        setView(old => ({ ...old, x: old.x + (next.width - previous.width) / 2, y: old.y + (next.height - previous.height) / 2 }));
+      }
       size = next;
     });
     const wheel = (event: WheelEvent) => {
@@ -116,7 +153,7 @@ const Graph = memo(function Graph({ geometry, panel, ui, query, centerRequest, t
     };
     resize.observe(el); el.addEventListener('wheel', wheel, { passive: false });
     return () => { resize.disconnect(); el.removeEventListener('wheel', wheel); };
-  }, []);
+  }, [compact]);
   function pointerDown(event: PointerEvent<HTMLDivElement>) {
     if (event.button !== 0 || (event.target as Element).closest('button')) return;
     drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY, startX: view.x, startY: view.y };
@@ -136,18 +173,19 @@ const Graph = memo(function Graph({ geometry, panel, ui, query, centerRequest, t
     if (event.key.startsWith('Arrow')) setView(old => ({ ...old, x: old.x + (event.key === 'ArrowLeft' ? 40 : event.key === 'ArrowRight' ? -40 : 0), y: old.y + (event.key === 'ArrowUp' ? 40 : event.key === 'ArrowDown' ? -40 : 0) }));
   }
   return <>
-    <div className="graph-toolbar">{toolbar}<div className="graph-actions">
-      <button id="zoom-out" title={ui.t('zoom') + ' −'} aria-label={ui.t('zoom') + ' −'} onClick={() => zoom(1 / 1.2)}>−</button>
+    <div className="graph-toolbar">{toolbar}{!compact && <div className="graph-actions">
+      <button id="zoom-out" title={ui.t('zoom') + ' −'} aria-label={ui.t('zoom') + ' −'} onClick={() => zoom(1 / 1.2)}><Minus size={17}/></button>
       <span id="zoom-value" dir="ltr">{ui.percent(view.scale)}</span>
-      <button id="zoom-in" title={ui.t('zoom') + ' +'} aria-label={ui.t('zoom') + ' +'} onClick={() => zoom(1.2)}>＋</button>
-      <button id="fit" title={ui.t('fit')} onClick={fit}>{ui.t('fit')}</button>
-      <button id="locate" title={ui.t('locate')} onClick={onLocate}>{ui.t('locate')}</button>
-    </div></div>
+      <button id="zoom-in" title={ui.t('zoom') + ' +'} aria-label={ui.t('zoom') + ' +'} onClick={() => zoom(1.2)}><Plus size={17}/></button>
+      <button id="fit" title={ui.t('fit')} aria-label={ui.t('fit')} onClick={() => fit()}><Scan size={17}/></button>
+      <button id="locate" title={ui.t('locate')} aria-label={ui.t('locate')} onClick={onLocate}><LocateFixed size={17}/></button>
+    </div>}</div>
     <div ref={viewport} id="viewport" tabIndex={0} aria-label={ui.t('title')} hidden={!geometry.nodes.length}
-      className={'viewport' + (dragging ? ' dragging' : '')} onPointerDown={pointerDown} onPointerMove={pointerMove}
-      onPointerUp={() => { drag.current = null; setDragging(false); }} onPointerCancel={() => { drag.current = null; setDragging(false); }} onKeyDown={keyboard}>
-      <div id="world" className="world" style={{ width: geometry.width, height: geometry.height, transform: 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')' }}>
-        <svg id="edges" className="edges" width={geometry.width} height={geometry.height} aria-hidden="true">
+      className={'viewport' + (compact ? ' sidebar' : dragging ? ' dragging' : '')}
+      onPointerDown={compact ? undefined : pointerDown} onPointerMove={compact ? undefined : pointerMove}
+      onPointerUp={() => { drag.current = null; setDragging(false); }} onPointerCancel={() => { drag.current = null; setDragging(false); }} onKeyDown={compact ? undefined : keyboard}>
+      <div id="world" className="world" style={compact ? undefined : { width: geometry.width, height: geometry.height, transform: 'translate(' + view.x + 'px,' + view.y + 'px) scale(' + view.scale + ')' }}>
+        {!compact && <svg id="edges" className="edges" width={geometry.width} height={geometry.height} aria-hidden="true">
           <defs>{[['arrow', 'var(--edge)'], ['arrow-active', 'var(--accent)']].map(([id, color]) =>
             <marker key={id} id={id} viewBox="0 0 8 8" refX="6" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
               <path d="M 2 1.5 L 6 4 L 2 6.5" fill="none" stroke={color} strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round"/>
@@ -156,9 +194,9 @@ const Graph = memo(function Graph({ geometry, panel, ui, query, centerRequest, t
             const active = ancestors.has(edge.from) && ancestors.has(edge.to);
             return <path key={edge.from + ':' + edge.to} className={'edge' + (active ? ' active' : '')} d={horizontalEdgePath(edge)} markerEnd={'url(#' + (active ? 'arrow-active' : 'arrow') + ')'}/>;
           })}
-        </svg>
+        </svg>}
         <div id="tree" role="tree" aria-label={ui.t('title')}>
-          {geometry.nodes.map(item => <Card key={item.node.id} item={item} active={item.node.id === panel.index.currentId} ancestor={ancestors.has(item.node.id)} mode={panel.mode} ui={ui} open={open} toggle={toggle}/>)}
+          {geometry.nodes.map(item => <Card key={item.node.id} item={item} compact={compact} active={item.node.id === panel.index.currentId} ancestor={ancestors.has(item.node.id)} mode={panel.mode} ui={ui} open={open} toggle={toggle}/>)}
         </div>
       </div>
     </div>
@@ -175,7 +213,7 @@ export function SessionTreeApp() {
   const geometry = useMemo(() => panel && panel.mode !== 'choose'
     ? horizontalTree(selectTree(panel.index, { query: deferredQuery, archived: true }), { collapsed, query: deferredQuery }) as Geometry : null,
   [panel, deferredQuery, collapsed]);
-  useEffect(() => { setCollapsed(new Set()); setQuery(''); setCenterRequest(value => value + 1); }, [state.familyEpoch]);
+  useEffect(() => { setCollapsed(new Set()); setQuery(''); }, [state.familyEpoch]);
   useEffect(() => {
     document.documentElement.lang = ui.lang; document.documentElement.dir = ui.dir; document.title = ui.t('title');
   }, [ui]);
@@ -203,9 +241,9 @@ export function SessionTreeApp() {
     <header className="panel-heading">
       <span className="tree-icon" aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon }}/>
       <h1 id="heading" title={ui.t('title')}>{ui.t('title')}</h1>
-      <label className="search"><span aria-hidden="true">⌕</span><input id="search" type="search" dir="auto" value={query}
+      <label className="search"><Search size={17} aria-hidden="true"/><input id="search" type="search" dir="auto" value={query}
         placeholder={ui.t('search')} aria-label={ui.t('search')} onChange={event => setQuery(event.target.value)}/></label>
-      <button id="refresh" className="icon-button" title={ui.t('refresh')} aria-label={ui.t('refresh')} disabled={state.loading} onClick={state.refresh}>↻</button>
+      <button id="refresh" className="icon-button" title={ui.t('refresh')} aria-label={ui.t('refresh')} disabled={state.loading} onClick={state.refresh}><RefreshCw size={17}/></button>
     </header>
     <div id="status" className={'status' + (state.status.error ? ' error' : '')} role="status" aria-live="polite"
       hidden={!state.status.key} title={state.status.detail}>{state.status.key ? ui.t(state.status.key) : ''}</div>

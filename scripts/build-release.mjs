@@ -85,7 +85,7 @@ async function main() {
   mcp.mcpServers['session-tree'].args = [];
   await json(join(plugin, 'mcp.json'), mcp);
   await writeFile(join(plugin, 'THIRD_PARTY_NOTICES.txt'), await notices());
-  const market = { name: 'session-tree', interface: { displayName: 'SessionTree (' + target.label + ')' }, plugins: [{
+  const market = { name: 'sverda-session-tree', interface: { displayName: 'SessionTree Desktop (' + target.label + ')' }, plugins: [{
     name: manifest.name, source: { source: 'local', path: './plugins/session-tree' },
     policy: { installation: 'AVAILABLE', authentication: 'ON_INSTALL' }, category: 'Productivity',
   }] };

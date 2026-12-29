@@ -1,42 +1,32 @@
-# SessionTree
+# SessionTree Desktop
 
-A conversation tree for Codex. Follow the origin and forks of a chat, see recent user and Codex messages, and jump between conversations. Search, pan, zoom, and collapse branches; the UI follows your client language.
+A Windows x64 fork of [SessionTree by ether-zhang](https://github.com/ether-zhang/SessionTree) for browsing local Codex conversations, based on the 0.7.1 native backend. The desktop panel follows the host language and theme. Its dark canvas uses `#101112`.
 
-![SessionTree illustration with fictional conversations](https://raw.githubusercontent.com/ether-zhang/SessionTree/main/docs/images/session-tree.svg)
+## Explore a conversation
 
-## Install
+Open **New tab → More tools → Session Tree** from a conversation.
 
-Version **0.7.1 preview** supports Windows x64, Apple Silicon Mac and Intel Mac. Each package includes a native Rust program; no Node.js or Rust installation is needed. macOS packages pass native build and startup checks; desktop UI acceptance is still pending.
+- In a pane up to 720 px wide, browse an indented list. Use the chevrons to fold branches and scroll to see more conversations.
+- Widen the pane for a map. The initial view fits the family when it stays readable. Use the toolbar to zoom, fit the tree or return to the current conversation.
+- Search in either view. Matching conversations keep their ancestors for context. Select a conversation to open it. Archived conversations are read-only.
 
-Open **Plugins（插件）** in the **left sidebar**, then click **Add（添加）** in the **upper-right corner**. Choose your platform below, then use either installation method.
+The plugin reads local Codex data and writes a separate index. It uses the parent links recorded by Codex. Cloud-only conversations and remote workspaces are outside its scope.
 
-| Platform | Plugin ZIP | Git ref（Git 引用） |
-| --- | --- | --- |
-| Windows x64 | [Download ZIP](https://github.com/ether-zhang/SessionTree/releases/download/v0.7.1/session-tree-0.7.1-windows-x64-plugin.zip) | `codex/marketplace-windows-x64` |
-| Apple Silicon Mac (M series) | [Download ZIP](https://github.com/ether-zhang/SessionTree/releases/download/v0.7.1/session-tree-0.7.1-macos-arm64-plugin.zip) | `codex/marketplace-macos-arm64` |
-| Intel Mac | [Download ZIP](https://github.com/ether-zhang/SessionTree/releases/download/v0.7.1/session-tree-0.7.1-macos-x64-plugin.zip) | `codex/marketplace-macos-x64` |
+## Install on Windows
 
-**Option 1 — Upload the plugin ZIP**
+Download the `session-tree-windows-x64` artifact from a successful [native build](https://github.com/Sverda/SessionTree/actions/workflows/native-package.yml). Extract the inner **marketplace** ZIP into a permanent folder. Keep the hidden `.agents` folder. This package includes a native executable and the panel. No development tools are needed to run it.
 
-1. Download the ZIP for your platform from the table above.
-2. Select **Upload plugin archive（上传插件压缩包）** and choose that ZIP without unpacking it.
-3. Follow the prompts to finish importing and installing SessionTree.
+Disable any previous SessionTree plugin first. Both versions use the same MCP server name. From the extracted directory, run the following in PowerShell with a Codex CLI that supports plugins.
 
-**Option 2 — Add the plugin marketplace**
+```powershell
+codex plugin marketplace add (Get-Location).Path
+codex plugin add session-tree@sverda-session-tree
+```
 
-1. Select **Add plugin marketplace（添加插件市场）**.
-2. Fill in the following fields:
+Restart the desktop client and open the panel in a new thread. To revert, disable the Desktop plugin and re-enable the upstream plugin.
 
-| Field | Value |
-| --- | --- |
-| Source（来源） | `ether-zhang/SessionTree` |
-| Git ref（Git 引用） | The matching ref from the platform table above |
-| Sparse paths（稀疏路径）, one per line | `.agents/plugins`<br>`plugins/session-tree` |
+## Support
 
-3. Click **Add marketplace（添加市场）**, select **SessionTree (your platform)**, and click **Install（安装）** on SessionTree. Git installation uses a precompiled program and does not build from source.
+This is an independent fork maintained by [Sverda](https://github.com/Sverda). For troubleshooting, include the plugin version and steps that reproduce the problem on synthetic conversations. Keep private session files and credentials out of reports.
 
-Use one installation method to avoid duplicate copies. If switching from ZIP to Git, keep your working ZIP and uninstall its copy first. Reopen the client if the connection has not reloaded. Open the tree from a conversation's right-hand pane: **New tab → More tools → Session Tree**.
-
-To roll back, uninstall the preview and import your previous ZIP. Original conversations are read-only.
-
-[Development guide](https://github.com/ether-zhang/SessionTree/blob/codex/rust-backend/docs/DEVELOPMENT.md) · [Support](https://github.com/ether-zhang/SessionTree/blob/main/SUPPORT.md) · [Privacy](https://github.com/ether-zhang/SessionTree/blob/main/docs/PRIVACY.md) · [MIT License](LICENSE)
+The upstream project and this fork use the [MIT license](LICENSE). See `plugins/session-tree/assets/frontend-licenses.txt` for the embedded packages and icons.
