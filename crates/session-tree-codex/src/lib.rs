@@ -152,6 +152,60 @@ fn reader(path: &Path) -> Result<Box<dyn Read>> {
         Box::new(file)
     })
 }
+/// Read only on demand. Bound decompression and retain the opening plus recent exchanges.
+pub fn summary_messages(path: &Path, id: &str) -> Result<Vec<preview::Message>> {
+    let meta = read_meta(path)?;
+    if meta["id"] != id {
+        bail!("no_text");
+    }
+    let fork_time = meta["forked_from_id"]
+        .as_str()
+        .and_then(|_| meta["timestamp"].as_str())
+        .and_then(|s| DateTime::parse_from_rfc3339(s).ok());
+    let mut messages: Vec<preview::Message> = Vec::new();
+    let mut stream = BufReader::new(reader(path)?.take(128 * 1024 * 1024));
+    let mut buffer = Vec::new();
+    let mut partial = false;
+    loop {
+        buffer.clear();
+        let size = stream
+            .by_ref()
+            .take(2 * 1024 * 1024)
+            .read_until(b'\n', &mut buffer)?;
+        if size == 0 {
+            break;
+        }
+        let skip = partial;
+        partial = !buffer.ends_with(b"\n");
+        if skip || partial {
+            continue;
+        }
+        let Ok(entry) = serde_json::from_slice::<Value>(&buffer) else {
+            continue;
+        };
+        if let Some(start) = fork_time
+            && let Some(time) = entry["timestamp"]
+                .as_str()
+                .and_then(|s| DateTime::parse_from_rfc3339(s).ok())
+            && time < start
+        {
+            continue;
+        }
+        if let Some(message) = preview::for_summary(entry)
+            && messages.last() != Some(&message)
+        {
+            if messages.len() == 18 {
+                messages.remove(3);
+            }
+            messages.push(message);
+        }
+    }
+    if messages.is_empty() {
+        bail!("no_text");
+    }
+    Ok(messages)
+}
+
 fn read_meta(path: &Path) -> Result<Value> {
     let mut reader = BufReader::new(reader(path)?.take(4 * 1024 * 1024 + 1));
     let mut total = 0;
@@ -257,6 +311,29 @@ fn read_state(path: Option<&Path>) -> Result<Vec<Value>> {
 }
 
 impl CodexAdapter {
+    pub fn home(&self) -> &Path {
+        &self.home_alias
+    }
+
+    /// Resolve a session by index identity, never by a path supplied by the UI.
+    pub fn summary_source(&self, id: &str) -> Result<PathBuf> {
+        let Some((path, _)) = self.cache.iter().find(|(_, item)| {
+            item.record.native_id.as_deref() == Some(id) && !item.record.subagent
+        }) else {
+            bail!("no_text")
+        };
+        let path = path.canonicalize()?;
+        let root = self.home.canonicalize()?;
+        if !["sessions", "archived_sessions"]
+            .iter()
+            .any(|dir| path.starts_with(root.join(dir)))
+            || !rollout_name(&path)
+        {
+            bail!("no_text")
+        }
+        Ok(path)
+    }
+
     pub fn begin_request(&mut self) {
         self.preview_budget = 64 * 1024 * 1024;
     }

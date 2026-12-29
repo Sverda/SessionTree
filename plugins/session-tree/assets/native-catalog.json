@@ -249,6 +249,368 @@
         "destructiveHint": false,
         "openWorldHint": false
       }
+    },
+    {
+      "name": "session_tree_summarize",
+      "title": "Generate a local thread summary using ChatGPT",
+      "description": "Generate a local thread summary using ChatGPT. Only for the SessionTree panel.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "current_thread_id": {
+            "type": "string",
+            "maxLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "target_id": {
+            "type": "string",
+            "maxLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "polish": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "current_thread_id",
+          "target_id",
+          "polish"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": true
+      },
+      "_meta": {
+        "ui": {
+          "visibility": [
+            "app"
+          ]
+        }
+      }
+    },
+    {
+      "name": "session_tree_summary_status",
+      "title": "Check the summary job",
+      "description": "Check the summary job. Only for the SessionTree panel.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "current_thread_id": {
+            "type": "string",
+            "maxLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "target_id": {
+            "type": "string",
+            "maxLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          }
+        },
+        "required": [
+          "current_thread_id",
+          "target_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "ui": {
+          "visibility": [
+            "app"
+          ]
+        }
+      }
+    },
+    {
+      "name": "session_tree_clear_summary",
+      "title": "Remove only the local summary",
+      "description": "Remove only the local summary. Only for the SessionTree panel.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "current_thread_id": {
+            "type": "string",
+            "maxLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "target_id": {
+            "type": "string",
+            "maxLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          }
+        },
+        "required": [
+          "current_thread_id",
+          "target_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "ui": {
+          "visibility": [
+            "app"
+          ]
+        }
+      }
+    },
+    {
+      "name": "session_tree_sections",
+      "title": "List Codex sidebar sections",
+      "description": "List Codex sidebar sections. Only for the SessionTree panel.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "current_thread_id": {
+            "type": "string",
+            "maxLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "target_id": {
+            "type": "string",
+            "maxLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          }
+        },
+        "required": [
+          "current_thread_id",
+          "target_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "ui": {
+          "visibility": [
+            "app"
+          ]
+        }
+      }
+    },
+    {
+      "name": "session_tree_move",
+      "title": "Move the selected thread to a Codex section",
+      "description": "Move the selected thread to a Codex section. Only for the SessionTree panel.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "current_thread_id": {
+            "type": "string",
+            "maxLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "target_id": {
+            "type": "string",
+            "maxLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "section": {
+            "type": "string",
+            "maxLength": 36
+          }
+        },
+        "required": [
+          "current_thread_id",
+          "target_id",
+          "section"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "ui": {
+          "visibility": [
+            "app"
+          ]
+        }
+      }
+    },
+    {
+      "name": "session_tree_prepare",
+      "title": "Preview a thread management action",
+      "description": "Preview a thread management action. Only for the SessionTree panel.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "current_thread_id": {
+            "type": "string",
+            "maxLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "target_id": {
+            "type": "string",
+            "maxLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "action": {
+            "type": "string",
+            "maxLength": 12
+          }
+        },
+        "required": [
+          "current_thread_id",
+          "target_id",
+          "action"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "ui": {
+          "visibility": [
+            "app"
+          ]
+        }
+      }
+    },
+    {
+      "name": "session_tree_archive",
+      "title": "Archive the confirmed Codex thread",
+      "description": "Archive the confirmed Codex thread. Only for the SessionTree panel.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "current_thread_id": {
+            "type": "string",
+            "maxLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "target_id": {
+            "type": "string",
+            "maxLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "ticket": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "current_thread_id",
+          "target_id",
+          "ticket"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "ui": {
+          "visibility": [
+            "app"
+          ]
+        }
+      }
+    },
+    {
+      "name": "session_tree_restore",
+      "title": "Restore the confirmed Codex thread",
+      "description": "Restore the confirmed Codex thread. Only for the SessionTree panel.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "current_thread_id": {
+            "type": "string",
+            "maxLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "target_id": {
+            "type": "string",
+            "maxLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "ticket": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "current_thread_id",
+          "target_id",
+          "ticket"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "ui": {
+          "visibility": [
+            "app"
+          ]
+        }
+      }
+    },
+    {
+      "name": "session_tree_delete",
+      "title": "Permanently delete the confirmed Codex thread",
+      "description": "Permanently delete the confirmed Codex thread. Only for the SessionTree panel.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "current_thread_id": {
+            "type": "string",
+            "maxLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "target_id": {
+            "type": "string",
+            "maxLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "ticket": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "required": [
+          "current_thread_id",
+          "target_id",
+          "ticket"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "ui": {
+          "visibility": [
+            "app"
+          ]
+        }
+      }
     }
   ],
   "titles": {

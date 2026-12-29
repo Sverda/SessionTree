@@ -1,3 +1,4 @@
+mod desktop;
 use anyhow::{Context, Result, bail};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
@@ -314,6 +315,7 @@ fn resource_uri(uri: &str) -> bool {
             .all(|part| !part.is_empty() && part.bytes().all(|c| c.is_ascii_digit()))
 }
 struct Server {
+    desktop: desktop::Desktop,
     cached_panel: Option<(Arc<Index>, String, Value)>,
     service: Service,
     catalog: Value,
@@ -330,6 +332,13 @@ impl Server {
             .find(|tool| tool["name"] == name)
             .with_context(|| format!("Unknown tool: {name}"))?;
         validate(args, &tool["inputSchema"])?;
+        if name.starts_with("session_tree_")
+            && !matches!(name, "session_tree_panel_data" | "session_tree_family")
+        {
+            return self
+                .desktop_action(name, args, meta)
+                .map_err(|error| anyhow::anyhow!("{}", error));
+        }
         if [
             "open_session_tree_button",
             "open_session_tree_panel",
@@ -424,6 +433,8 @@ impl Server {
             } else {
                 "会话树面板数据已读取。".into()
             };
+            self.desktop
+                .decorate(&mut panel, self.service.path.parent().context("storage")?);
             let mut result = text_result(data, message);
             result["_meta"] = json!({"locale":self.locale,"sessionTreePanel":panel});
             return Ok(result);
@@ -652,6 +663,7 @@ fn main() -> Result<()> {
     };
     let icons = json!([{"src":format!("data:image/svg+xml;base64,{}",STANDARD.encode(ICON)),"mimeType":"image/svg+xml"}]);
     let mut server = Server {
+        desktop: desktop::Desktop::default(),
         cached_panel: None,
         service,
         catalog: serde_json::from_str(CATALOG)?,
@@ -700,6 +712,7 @@ mod tests {
             signature: None,
         };
         let mut server = Server {
+            desktop: desktop::Desktop::default(),
             cached_panel: None,
             service,
             catalog: serde_json::from_str(CATALOG).unwrap(),
