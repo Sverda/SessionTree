@@ -34,12 +34,20 @@ fn lock_thread(data: &Path, id: &str) -> Result<fs::File> {
     #[cfg(windows)]
     {
         use std::os::windows::fs::OpenOptionsExt;
-        // FILE_FLAG_DELETE_ON_CLOSE also cleans up if the MCP process exits unexpectedly.
-        options.custom_flags(0x04000000);
+        // Only the owner may open a delete-on-close file. Closing a competing
+        // handle would otherwise leave the file pending deletion until the owner exits.
+        const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x04000000;
+        options
+            .share_mode(0)
+            .custom_flags(FILE_FLAG_DELETE_ON_CLOSE);
     }
-    let file = options
-        .open(data.join(format!("{id}.lock")))
-        .context("storage")?;
+    let file = match options.open(data.join(format!("{id}.lock"))) {
+        Ok(file) => file,
+        #[cfg(windows)]
+        Err(error) if error.raw_os_error() == Some(32) => bail!("busy"), // ERROR_SHARING_VIOLATION
+        Err(_) => bail!("storage"),
+    };
+    #[cfg(not(windows))]
     file.try_lock().context("busy")?;
     Ok(file)
 }
@@ -282,7 +290,9 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let data = dir.path();
         let guard = lock_thread(data, CHILD).unwrap();
-        assert_eq!(lock_thread(data, CHILD).unwrap_err().to_string(), "busy");
+        for _ in 0..3 {
+            assert_eq!(lock_thread(data, CHILD).unwrap_err().to_string(), "busy");
+        }
         let _other = lock_thread(data, ROOT).unwrap();
         drop(guard);
         assert!(lock_thread(data, CHILD).is_ok());
