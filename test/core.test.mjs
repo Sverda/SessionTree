@@ -13,6 +13,15 @@ test('generic tree preserves multi-level forks and adds a missing source', () =>
   assert.deepEqual(index.issues, [{ kind: 'missing-parent', id: 'orphan', parentId: 'gone' }]);
 });
 
+test('locating the current branch retains its entire path during a search in another branch', () => {
+  const index = createIndex([record('root'), record('side', { parentId: 'root' }),
+    record('nested', { parentId: 'side' }), record('sibling', { parentId: 'root' })]);
+  const tree = selectTree({ ...index, currentId: 'nested' }, { query: 'sibling' });
+  assert.deepEqual([...tree.currentPath], ['nested', 'side', 'root']);
+  assert.deepEqual(tree.nodes.map(node => node.id), ['root', 'sibling']);
+  assert.equal(selectTree(index).currentPath.size, 0);
+});
+
 test('cycles and self-links are broken deterministically without dropping sessions', () => {
   const records = [record('b', { parentId: 'a' }), record('a', { parentId: 'b' }), record('self', { parentId: 'self' })];
   const first = createIndex(records, { generatedAt: 'fixed' });

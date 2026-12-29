@@ -1,3 +1,4 @@
+import manifest from '../../../plugin.json' with { type: 'json' };
 /** Host-managed MCP Apps transport; standalone HTTP is only a development harness. */
 export function dataLoadError(error) {
   return /Transport closed/i.test(error.message)
@@ -55,7 +56,7 @@ export class AppBridge {
   }
   initialize() {
     this.ready ??= this.request('ui/initialize', {
-      protocolVersion: '2026-01-26', appInfo: { name: 'SessionTree', version: '0.8.0-desktop.1' },
+      protocolVersion: '2026-01-26', appInfo: { name: 'SessionTree', version: manifest.version },
       appCapabilities: { availableDisplayModes: this.displayModes },
     }).then(context => {
       this.post({ method: 'ui/notifications/initialized' });

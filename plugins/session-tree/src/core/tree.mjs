@@ -49,18 +49,21 @@ export function createIndex(records, { generatedAt = new Date().toISOString(), i
 /** Filters preserve ancestors so a matching fork always retains its lineage. */
 export function selectTree(index, { query = '', workspace = '', archived = false, subagents = false } = {}) {
   const byId = new Map(index.nodes.map(node => [node.id, node]));
-  const included = new Set(), matches = new Set();
+  function includePath(id, result) {
+    while (id && !result.has(id)) {
+      result.add(id);
+      id = byId.get(id)?.parentId;
+    }
+  }
+  const currentPath = new Set(), included = new Set(), matches = new Set();
+  includePath(index.currentId, currentPath);
   const needle = query.trim().toLocaleLowerCase();
   for (const node of index.nodes) {
     if (node.missing || (!archived && node.archived) || (!subagents && node.subagent)) continue;
     if (workspace && node.workspace !== workspace) continue;
     if (needle && ![node.title, node.workspace, node.nativeId, node.agent, node.summary].join(' ').toLocaleLowerCase().includes(needle)) continue;
     matches.add(node.id);
-    let cursor = node.id;
-    while (cursor && !included.has(cursor)) {
-      included.add(cursor);
-      cursor = byId.get(cursor)?.parentId;
-    }
+    includePath(node.id, included);
   }
   const nodes = index.nodes.filter(node => included.has(node.id)).map(node => ({ ...node, contextOnly: !matches.has(node.id) }));
   const children = new Map(nodes.map(node => [node.id, []]));
@@ -72,7 +75,7 @@ export function selectTree(index, { query = '', workspace = '', archived = false
   const sort = (a, b) => (b.updatedAt || b.createdAt || '').localeCompare(a.updatedAt || a.createdAt || '') || a.id.localeCompare(b.id);
   roots.sort(sort);
   for (const siblings of children.values()) siblings.sort(sort);
-  return { nodes, roots, children, matches };
+  return { nodes, roots, children, matches, currentPath };
 }
 
 export function descendants(rootId, children) {

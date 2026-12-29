@@ -1,4 +1,5 @@
 import test from 'node:test';
+import manifest from '../plugins/session-tree/plugin.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 import { cp, rename } from 'node:fs/promises';
 import { spawn } from 'node:child_process';
@@ -47,7 +48,7 @@ test('an existing MCP connection still serves its UI after the old package direc
     child.stdin.write(JSON.stringify({ jsonrpc: '2.0', id, method, params }) + '\n');
   });
   const init = await request('initialize', { protocolVersion: '2025-11-25', capabilities: {}, clientInfo: { name: 'upgrade-regression', version: '1' } });
-  assert.equal(init.serverInfo.version, '0.8.0-desktop.1');
+  assert.equal(init.serverInfo.version, manifest.version);
   const before = await request('resources/read', { uri: PANEL_URI });
   await rename(packageRoot, retiredRoot);
   assert.deepEqual(await request('ping'), {});

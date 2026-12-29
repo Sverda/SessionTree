@@ -1,4 +1,5 @@
 import test from 'node:test';
+import manifest from '../plugins/session-tree/plugin.json' with { type: 'json' };
 import assert from 'node:assert/strict';
 import { AppBridge, dataLoadError } from '../plugins/session-tree/src/ui/codex/transport.mjs';
 
@@ -22,6 +23,7 @@ test('embedded app handshakes before requesting UI-only data, without HTTP', asy
   const bridge = new AppBridge(fixture.window);
   assert.deepEqual(await bridge.loadPanel(), panel);
   assert.deepEqual(await bridge.loadPanel({ refresh: true }), panel);
+  assert.equal(fixture.sent[0].params.appInfo.version, manifest.version);
   assert.deepEqual(fixture.sent.map(message => message.method), ['ui/initialize', 'ui/notifications/initialized', 'tools/call', 'tools/call']);
   assert.deepEqual(fixture.sent.at(-1).params, { name: 'session_tree_panel_data', arguments: { refresh: true } });
   bridge.close();

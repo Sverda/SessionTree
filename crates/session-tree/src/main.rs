@@ -374,20 +374,26 @@ impl Server {
                     .observe_current(host.as_deref().or(chosen.as_deref()));
             }
             let mut index = self.service.refresh(opening)?;
-            if name == "session_tree_panel_data"
-                && let Some((cached, key, panel)) = &self.cached_panel
-                && key == &scope
-                && Arc::ptr_eq(cached, &index)
-                && args["since_revision"] == panel["revision"]
-            {
+            let unchanged = |panel: &Value| {
                 let mut result = text_result(json!({"unchanged":true}), "会话树没有变化。");
-                result["_meta"] = json!({"locale":self.locale,"sessionTreeUnchanged":{"revision":panel["revision"],"nativeId":panel["nativeId"],"mode":panel["mode"]}});
-                return Ok(result);
-            }
+                result["_meta"] = json!({
+                    "locale":self.locale,
+                    "sessionTreeUnchanged":{
+                        "revision":panel["revision"], "nativeId":panel["nativeId"], "mode":panel["mode"]
+                    }
+                });
+                result
+            };
+            let current = |panel: &Value| {
+                name == "session_tree_panel_data" && args["since_revision"] == panel["revision"]
+            };
             let mut panel = if let Some((cached, key, panel)) = &self.cached_panel
                 && key == &scope
                 && Arc::ptr_eq(cached, &index)
             {
+                if current(panel) {
+                    return Ok(unchanged(panel));
+                }
                 panel.clone()
             } else {
                 panel_snapshot(&index, meta, &args["current_thread_id"])?
@@ -401,9 +407,8 @@ impl Server {
                     selected = serde_json::from_value(panel["index"].clone())?;
                 }
             }
-            if name == "session_tree_panel_data" && args["since_revision"] == panel["revision"] {
-                let mut result = text_result(json!({"unchanged":true}), "会话树没有变化。");
-                result["_meta"] = json!({"locale":self.locale,"sessionTreeUnchanged":{"revision":panel["revision"],"nativeId":panel["nativeId"],"mode":panel["mode"]}});
+            if current(&panel) {
+                let result = unchanged(&panel);
                 self.cached_panel = Some((index, scope, panel));
                 return Ok(result);
             }

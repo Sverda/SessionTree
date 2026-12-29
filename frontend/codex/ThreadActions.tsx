@@ -4,17 +4,42 @@ import { Archive, ArchiveRestore, Check, ChevronRight, Ellipsis, FolderInput, Lo
 import type { DesktopRequest, DesktopResult, Panel, SessionNode } from './types';
 import './actions.css';
 
-type Action = 'archive' | 'restore' | 'delete';
+type Action = keyof ReturnType<typeof confirmations>;
 type Popup = { node: SessionNode; view: 'menu' | 'summary' | 'sections' | Action; x?: number; y?: number; result?: DesktopResult };
 type Lang = (pl: string, en: string) => string;
 type Controls = {
   t: Lang; busy?: string;
   show(popup: Popup): void;
-  generate(node: SessionNode): void;
+  openSummary(node: SessionNode): void;
 };
 const Context = createContext<Controls | null>(null);
 const polish: Lang = pl => pl;
 const english: Lang = (_, en) => en;
+
+function confirmations(t: Lang) {
+  return {
+    archive: {
+      label: t('Zarchiwizuj', 'Archive'),
+      title: t('Zarchiwizować wątek?', 'Archive thread?'),
+      body: t('Codex przeniesie rozmowę do archiwum. Może też zarchiwizować wątki jej agentów.',
+        'Codex will move this conversation to the archive and may archive its spawned agent threads.'),
+      success: t('Zarchiwizowano wątek.', 'Thread archived.'),
+    },
+    restore: {
+      label: t('Przywróć', 'Restore'),
+      title: t('Przywrócić wątek?', 'Restore thread?'),
+      body: t('Rozmowa wróci z archiwum do aktywnych czatów.', 'This conversation will return to active chats.'),
+      success: t('Przywrócono wątek.', 'Thread restored.'),
+    },
+    delete: {
+      label: t('Usuń', 'Delete'),
+      title: t('Usunąć wątek?', 'Delete thread?'),
+      body: t('Codex trwale usunie tę rozmowę i wątki utworzone przez jej agentów. Tej operacji nie można cofnąć.',
+        'Codex will permanently delete the conversation and its spawned agent threads. This cannot be undone.'),
+      success: t('Usunięto wątek.', 'Thread deleted.'),
+    },
+  };
+}
 
 function errorText(error: unknown, t: Lang) {
   const reason = error instanceof Error ? error.message : '';
@@ -32,9 +57,14 @@ function errorText(error: unknown, t: Lang) {
   }
 }
 
-export function useThreadMenu(node: SessionNode) {
+function useThreadControls(node: SessionNode) {
   const controls = useContext(Context);
-  if (!controls || !node.nativeId || node.missing) return;
+  return node.nativeId && !node.missing && !node.subagent ? controls : null;
+}
+
+export function useThreadMenu(node: SessionNode) {
+  const controls = useThreadControls(node);
+  if (!controls) return;
   return (event: MouseEvent) => {
     event.preventDefault();
     controls.show({ node, view: 'menu', x: event.clientX, y: event.clientY });
@@ -42,9 +72,9 @@ export function useThreadMenu(node: SessionNode) {
 }
 
 export function ThreadButtons({node}: {node: SessionNode}) {
-  const controls = useContext(Context);
-  if (!controls || !node.nativeId || node.missing) return null;
-  const { t, busy, show, generate } = controls;
+  const controls = useThreadControls(node);
+  if (!controls) return null;
+  const { t, busy, show, openSummary } = controls;
   const loading = busy === node.nativeId;
   const label = loading ? t('Podsumowuję…','Summarizing…') : node.summary
     ? node.summaryStale ? t('Nowe wiadomości','New messages') : t('Podsumowanie','Summary')
@@ -53,7 +83,7 @@ export function ThreadButtons({node}: {node: SessionNode}) {
   return <div className="thread-buttons">
     <button className={node.summaryStale ? 'outdated' : ''} disabled={loading || (!!busy && !node.summary)}
       title={node.summary ? t('Pokaż pełne podsumowanie','Show full summary') : t('Podsumuj przez Codexa. Korzysta z limitu ChatGPT.','Summarize with Codex. Uses your ChatGPT allowance.')}
-      aria-label={label + ' · ' + node.title} onClick={() => node.summary ? show({node,view:'summary'}) : generate(node)}>
+      aria-label={label + ' · ' + node.title} onClick={() => openSummary(node)}>
       {loading ? <LoaderCircle size={13} className="spin"/> : <Sparkles size={13}/>}<span>{label}</span>
     </button>
     <button aria-haspopup="dialog" title={more} aria-label={more + ' · ' + node.title}
@@ -68,6 +98,7 @@ export function ThreadActions({ panel, locale, request, refresh, children }: {
   panel: Panel; locale: string; request: DesktopRequest; refresh(): void; children: ReactNode;
 }) {
   const t = locale.startsWith('pl') ? polish : english;
+  const actions = confirmations(t);
   const [popup, setPopup] = useState<Popup>();
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState<string | undefined>(() => panel.index.nodes.find(n => n.summarizing)?.nativeId);
@@ -115,15 +146,11 @@ export function ThreadActions({ panel, locale, request, refresh, children }: {
     return () => window.removeEventListener('resize',position);
   },[popup]);
 
-  async function generate(node: SessionNode) {
-    if (!node.nativeId || busy || saving) return;
-    setSaving(true); setPopup(undefined); setNotice('');
-    try {
-      await invoke('summarize',node.nativeId,{polish:t===polish});
-      setBusy(node.nativeId);
-    } catch (error) { setNotice(errorText(error,t)); }
-    finally { setSaving(false); }
+  function openSummary(node: SessionNode) {
+    if (node.summary) void show({ node, view: 'summary' });
+    else if (!busy) void apply('summarize', node);
   }
+
   async function show(next: Popup) {
     if (saving || !next.node.nativeId) return;
     setPopup(next);
@@ -137,32 +164,50 @@ export function ThreadActions({ panel, locale, request, refresh, children }: {
       setNotice(errorText(error,t));
     }
   }
-  async function apply(operation: Action | 'move' | 'clear_summary', section?: string) {
-    if (!popup?.node.nativeId || saving) return;
-    const target = popup.node.nativeId;
+  async function apply(operation: Action | 'move' | 'clear_summary' | 'summarize', node: SessionNode, section?: string) {
+    if (!node.nativeId || saving) return;
     setSaving(true);
+    setNotice('');
     try {
-      const extra=operation==='move' ? {section} : operation==='clear_summary' ? {} : {ticket:popup.result?.ticket};
-      const result=await invoke(operation,target,extra);
-      const messages = {
-        archive:t('Zarchiwizowano wątek.','Thread archived.'),restore:t('Przywrócono wątek.','Thread restored.'),
-        delete:t('Usunięto wątek.','Thread deleted.'),move:t('Zmieniono sekcję w Codexie.','Codex section updated.'),
-        clear_summary:t('Usunięto lokalne podsumowanie.','Local summary removed.')
-      };
-      setNotice(result.cleanupFailed ? t('Usunięto wątek, ale pozostał lokalny skrót.','Thread deleted. The local summary could not be removed.') : messages[operation]);
-      if (operation!=='move') refresh();
-    } catch (error) { setNotice(errorText(error,t)); }
-    finally { setSaving(false); setPopup(undefined); }
+      if (operation === 'summarize') {
+        setPopup(undefined);
+        await invoke(operation, node.nativeId, { polish: t === polish });
+        setBusy(node.nativeId);
+        return;
+      }
+      if (operation === 'move') {
+        await invoke(operation, node.nativeId, { section });
+        setNotice(t('Zmieniono sekcję w Codexie.', 'Codex section updated.'));
+        return;
+      }
+      if (operation === 'clear_summary') {
+        await invoke(operation, node.nativeId);
+        setNotice(t('Usunięto lokalne podsumowanie.', 'Local summary removed.'));
+      } else {
+        const result = await invoke(operation, node.nativeId, { ticket: popup?.result?.ticket });
+        setNotice(result.cleanupFailed
+          ? t('Usunięto wątek, ale pozostał lokalny skrót.', 'Thread deleted. The local summary could not be removed.')
+          : actions[operation].success);
+      }
+      refresh();
+    } catch (error) {
+      setNotice(errorText(error, t));
+    } finally {
+      setSaving(false);
+      setPopup(undefined);
+    }
   }
 
-  const node=popup?.node;
-  const view=popup?.view;
-  const action=view==='archive'||view==='restore'||view==='delete' ? view : undefined;
-  const verb={archive:t('Zarchiwizuj','Archive'),restore:t('Przywróć','Restore'),delete:t('Usuń','Delete')};
-  const move=t('Przenieś do sekcji','Move to section');
-  const close=()=>{if (!saving) setPopup(undefined);};
-  const locked=!!node && node.nativeId===busy;
-  return <Context.Provider value={{t,busy,show,generate}}>
+  const node = popup?.node;
+  const view = popup?.view;
+  const action = view === 'menu' || view === 'sections' || view === 'summary' ? undefined : view;
+  const archive = node?.archived ? 'restore' : 'archive';
+  const move = t('Przenieś do sekcji', 'Move to section');
+  const title = action ? actions[action].title : view === 'menu' ? node?.title
+    : view === 'sections' ? move : t('Podsumowanie', 'Summary');
+  const close = () => { if (!saving) setPopup(undefined); };
+  const locked = !!node && node.nativeId === busy;
+  return <Context.Provider value={{ t, busy, show, openSummary }}>
     {children}
     {notice && <button className="desktop-notice" onClick={()=>setNotice('')}><span role="status">{notice}</span><X size={15}/></button>}
     {popup && node && <dialog key={view} ref={dialog} className={'desktop-dialog '+ (view==='menu'?'context-list':'detail')}
@@ -170,27 +215,26 @@ export function ThreadActions({ panel, locale, request, refresh, children }: {
       onClick={event=>{ if(event.target===event.currentTarget) close(); }}>
       <div className="dialog-content">
         <div className="dialog-top">
-          <h2 id="dialog-heading">{view==='menu'?node.title:view==='sections'?move:view==='summary'?t('Podsumowanie','Summary'):
-            action==='delete'?t('Usunąć wątek?','Delete thread?'):action==='archive'?t('Zarchiwizować wątek?','Archive thread?'):t('Przywrócić wątek?','Restore thread?')}</h2>
+          <h2 id="dialog-heading">{title}</h2>
           {view!=='menu' && <button className="x" disabled={saving} onClick={close} aria-label={t('Zamknij','Close')}><X size={17}/></button>}
         </div>
         {view!=='menu' && <div className="target-name" dir="auto">{node.title}</div>}
         {view==='menu' && <>
-          <button disabled={!node.summary && !!busy} onClick={()=>node.summary ? show({node,view:'summary'}) : generate(node)}>
+          <button disabled={!node.summary && !!busy} onClick={()=>openSummary(node)}>
             <Sparkles size={16}/>{node.summary ? t('Pokaż podsumowanie','View summary') : t('Podsumuj przez Codexa','Summarize with Codex')}</button>
           {!node.archived && <button onClick={()=>show({node,view:'sections'})}><FolderInput size={16}/>{move}<ChevronRight className="end" size={15}/></button>}
           <div className="rule"/>
-          <button disabled={locked} onClick={()=>show({node,view:node.archived?'restore':'archive'})}>
-            {node.archived?<ArchiveRestore size={16}/>:<Archive size={16}/>}{node.archived?verb.restore:verb.archive}</button>
-          <button disabled={locked} className="danger" onClick={()=>show({node,view:'delete'})}><Trash2 size={16}/>{verb.delete}</button>
+          <button disabled={locked} onClick={()=>show({node,view:archive})}>
+            {node.archived?<ArchiveRestore size={16}/>:<Archive size={16}/>}{actions[archive].label}</button>
+          <button disabled={locked} className="danger" onClick={()=>show({node,view:'delete'})}><Trash2 size={16}/>{actions.delete.label}</button>
         </>}
         {view==='summary' && <>
           <p dir="auto" className="full-summary">{node.summary}</p>
           {node.summaryStale && <p>{t('Po utworzeniu skrótu pojawiły się nowe wiadomości.','New messages arrived after this summary was generated.')}</p>}
           <p>{t('Odświeżenie zużywa część limitu ChatGPT.','Refreshing uses your ChatGPT allowance.')}</p>
           <div className="dialog-buttons">
-            <button disabled={saving||locked} onClick={()=>apply('clear_summary')}>{t('Usuń skrót','Remove summary')}</button>
-            <button className="primary" disabled={saving||!!busy} onClick={()=>generate(node)}><RefreshCw size={14}/>{t('Odśwież','Refresh')}</button>
+            <button disabled={saving||locked} onClick={()=>apply('clear_summary', node)}>{t('Usuń skrót','Remove summary')}</button>
+            <button className="primary" disabled={saving||!!busy} onClick={()=>apply('summarize', node)}><RefreshCw size={14}/>{t('Odśwież','Refresh')}</button>
           </div>
         </>}
         {view==='sections' && <div className="section-list">
@@ -198,22 +242,20 @@ export function ThreadActions({ panel, locale, request, refresh, children }: {
           {popup.result?.sections?.map(section=>{
             const pinned=section.name==='Pinned';
             const selected=popup.result?.selected===section.id;
-            return <button key={section.id} disabled={saving||selected} onClick={()=>apply('move',section.id)}>
+            return <button key={section.id} disabled={saving||selected} onClick={()=>apply('move', node, section.id)}>
               {pinned ? <Pin size={16}/> : <FolderInput size={16}/>}<span>{pinned?t('Przypięte','Pinned'):section.name}</span>
               {selected && <Check size={16} className="end"/>}
             </button>;
           })}
-          {popup.result?.selected && <button disabled={saving} onClick={()=>apply('move','')}><X size={16}/>{t('Usuń z sekcji','Remove from section')}</button>}
+          {popup.result?.selected && <button disabled={saving} onClick={()=>apply('move', node, '')}><X size={16}/>{t('Usuń z sekcji','Remove from section')}</button>}
           {popup.result?.sections?.length===0 && <p>{t('Utwórz pierwszą sekcję w Codexie.','Create a section in Codex first.')}</p>}
         </div>}
         {action && <>
-          <p>{action==='delete'?t('Codex trwale usunie tę rozmowę i wątki utworzone przez jej agentów. Tej operacji nie można cofnąć.','Codex will permanently delete the conversation and its spawned agent threads. This cannot be undone.'):
-            action==='archive'?t('Codex przeniesie rozmowę do archiwum. Może też zarchiwizować wątki jej agentów.','Codex will move this conversation to the archive and may archive its spawned agent threads.'):
-            t('Rozmowa wróci z archiwum do aktywnych czatów.','This conversation will return to active chats.')}</p>
+          <p>{actions[action].body}</p>
           <div className="dialog-buttons">
             <button disabled={saving} onClick={close}>{t('Anuluj','Cancel')}</button>
-            <button className={action==='delete'?'destructive':'primary'} disabled={saving||!popup.result?.ticket} onClick={()=>apply(action)}>
-              {saving?<LoaderCircle className="spin" size={15}/>:verb[action]}</button>
+            <button className={action==='delete'?'destructive':'primary'} disabled={saving||!popup.result?.ticket} onClick={()=>apply(action, node)}>
+              {saving?<LoaderCircle className="spin" size={15}/>:actions[action].label}</button>
           </div>
         </>}
       </div>

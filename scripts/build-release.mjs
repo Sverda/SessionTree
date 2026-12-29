@@ -91,7 +91,7 @@ async function main() {
   }] };
   await mkdir(join(output, '.agents/plugins'), { recursive: true });
   await json(join(output, '.agents/plugins/marketplace.json'), market);
-  await copy(join(root, 'packaging/marketplace-readme.md'), join(output, 'README.md'));
+  await copy(join(root, 'README.md'), join(output, 'README.md'));
   await copy(join(root, 'LICENSE'), join(output, 'LICENSE'));
   await writeFile(join(output, '.gitattributes'), '* -text\n');
   const entry = 'bin/' + target.binary;

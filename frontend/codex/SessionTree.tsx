@@ -64,8 +64,8 @@ const Card = memo(function Card({ item, active, ancestor, compact, mode, ui, ope
   </div>;
 });
 
-const Graph = memo(function Graph({ geometry, panel, ui, query, centerRequest, toolbar, onLocate, open, toggle }: {
-  geometry: Geometry; panel: Panel; ui: UI; query: string; centerRequest: number;
+const Graph = memo(function Graph({ geometry, ancestors, panel, ui, query, centerRequest, toolbar, onLocate, open, toggle }: {
+  geometry: Geometry; ancestors: ReadonlySet<string>; panel: Panel; ui: UI; query: string; centerRequest: number;
   toolbar: ReactNode; onLocate(): void;
   open(node: SessionNode): void; toggle(id: string): void;
 }) {
@@ -78,12 +78,6 @@ const Graph = memo(function Graph({ geometry, panel, ui, query, centerRequest, t
   const [dragging, setDragging] = useState(false);
   const drag = useRef<{ id: number; x: number; y: number; startX: number; startY: number } | null>(null);
   const centered = useRef(false), lastRequest = useRef(centerRequest), lastQuery = useRef(query);
-  const ancestors = useMemo(() => {
-    const result = new Set<string>(), byId = new Map(panel.index.nodes.map(node => [node.id, node]));
-    let cursor = panel.index.currentId;
-    while (cursor && !result.has(cursor)) { result.add(cursor); cursor = byId.get(cursor)?.parentId || undefined; }
-    return result;
-  }, [panel.index]);
   function center(item: PositionedNode | undefined, scale = currentView.current.scale) {
     const el = viewport.current;
     if (!el || !item || !el.clientWidth || !el.clientHeight) return;
@@ -214,9 +208,10 @@ export function SessionTreeApp() {
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [centerRequest, setCenterRequest] = useState(0);
   const panel = state.panel;
-  const geometry = useMemo(() => panel && panel.mode !== 'choose'
-    ? horizontalTree(selectTree(panel.index, { query: deferredQuery, archived: true }), { collapsed, query: deferredQuery, height: 141 }) as Geometry : null,
-  [panel, deferredQuery, collapsed]);
+  const tree = useMemo(() => panel && panel.mode !== 'choose'
+    ? selectTree(panel.index, { query: deferredQuery, archived: true }) : null, [panel, deferredQuery]);
+  const geometry = useMemo(() => tree && horizontalTree(tree, { collapsed, query: deferredQuery, height: 141 }) as Geometry,
+    [tree, deferredQuery, collapsed]);
   useEffect(() => { setCollapsed(new Set()); setQuery(''); }, [state.familyEpoch]);
   useEffect(() => {
     document.documentElement.lang = ui.lang; document.documentElement.dir = ui.dir; document.title = ui.t('title');
@@ -224,17 +219,11 @@ export function SessionTreeApp() {
   useEffect(() => { if (state.theme) document.documentElement.dataset.theme = state.theme; }, [state.theme]);
   const toggle = useCallback((id: string) => setCollapsed(previous => { const next = new Set(previous); next.has(id) ? next.delete(id) : next.add(id); return next; }), []);
   const locate = useCallback(() => {
-    if (!panel) return;
-    const byId = new Map(panel.index.nodes.map(node => [node.id, node])), seen = new Set<string>();
-    let id = panel.index.currentId;
-    while (id && !seen.has(id)) { seen.add(id); id = byId.get(id)?.parentId || undefined; }
-    setCollapsed(previous => {
-      const next = new Set(previous);
-      for (const ancestor of seen) next.delete(ancestor);
-      return next;
-    });
-    setQuery(''); setCenterRequest(value => value + 1);
-  }, [panel]);
+    if (!tree) return;
+    setCollapsed(previous => new Set([...previous].filter(id => !tree.currentPath.has(id))));
+    setQuery('');
+    setCenterRequest(value => value + 1);
+  }, [tree]);
   const choices = panel?.mode === 'choose' ? panelChoices(panel.index, deferredQuery) as SessionNode[] : [];
   const count = panel?.index.nodes.filter(node => !node.missing).length || 0;
   const toolbar = useMemo(() => panel?.mode === 'selected'
@@ -260,9 +249,9 @@ export function SessionTreeApp() {
             <Heading node={node} mode="choose" ui={ui}/><Previews node={node} ui={ui}/>
           </button>)}</div>
       </section>}
-      {panel && geometry && <section id="family" aria-label={ui.t('title')} hidden={state.transitioning}>
+      {panel && tree && geometry && <section id="family" aria-label={ui.t('title')} hidden={state.transitioning}>
         <ThreadActions key={state.familyEpoch} panel={panel} locale={ui.locale} request={state.desktop} refresh={state.refresh}>
-          <Graph geometry={geometry} panel={panel} ui={ui} query={deferredQuery} centerRequest={centerRequest} open={state.open} toggle={toggle} onLocate={locate}
+          <Graph geometry={geometry} ancestors={tree.currentPath} panel={panel} ui={ui} query={deferredQuery} centerRequest={centerRequest} open={state.open} toggle={toggle} onLocate={locate}
             toolbar={toolbar}/>
         </ThreadActions>
       </section>}
