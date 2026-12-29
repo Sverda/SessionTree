@@ -94,13 +94,12 @@ export function ThreadButtons({node}: {node: SessionNode}) {
   </div>;
 }
 
-export function ThreadActions({ panel, locale, request, refresh, children }: {
-  panel: Panel; locale: string; request: DesktopRequest; refresh(): void; children: ReactNode;
+export function ThreadActions({ panel, locale, request, refresh, setNotice, children }: {
+  panel: Panel; locale: string; request: DesktopRequest; refresh(): void; setNotice(text: string): void; children: ReactNode;
 }) {
   const t = locale.startsWith('pl') ? polish : english;
   const actions = confirmations(t);
   const [popup, setPopup] = useState<Popup>();
-  const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState<string | undefined>(() => panel.index.nodes.find(n => n.summarizing)?.nativeId);
   const [saving, setSaving] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
@@ -108,11 +107,6 @@ export function ThreadActions({ panel, locale, request, refresh, children }: {
   const invoke = useCallback((operation: string, target: string, extra = {}) =>
     request(operation, {current_thread_id: current, target_id: target, ...extra}), [current,request]);
 
-  useEffect(() => {
-    if (!notice) return;
-    const timer=window.setTimeout(() => setNotice(''),6500);
-    return () => clearTimeout(timer);
-  },[notice]);
   useEffect(() => {
     if (!busy) return;
     let live = true;
@@ -209,7 +203,6 @@ export function ThreadActions({ panel, locale, request, refresh, children }: {
   const locked = !!node && node.nativeId === busy;
   return <Context.Provider value={{ t, busy, show, openSummary }}>
     {children}
-    {notice && <button className="desktop-notice" onClick={()=>setNotice('')}><span role="status">{notice}</span><X size={15}/></button>}
     {popup && node && <dialog key={view} ref={dialog} className={'desktop-dialog '+ (view==='menu'?'context-list':'detail')}
       aria-labelledby="dialog-heading" onCancel={e=>{e.preventDefault();close();}}
       onClick={event=>{ if(event.target===event.currentTarget) close(); }}>

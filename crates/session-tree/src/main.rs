@@ -49,6 +49,25 @@ struct Service {
     signature: Option<String>,
 }
 impl Service {
+    fn reset(&mut self) {
+        self.adapter = CodexAdapter::new(self.adapter.home().to_owned());
+        self.snapshot = None;
+        self.signature = None;
+    }
+
+    // A scan started before a delete must finish publishing before the index is removed.
+    fn lock_index(&self) -> Result<fs::File> {
+        fs::create_dir_all(self.path.parent().context("storage")?)?;
+        let file = fs::File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .open(self.path.with_extension("lock"))?;
+        file.lock()?;
+        Ok(file)
+    }
+
     fn observe_index(&mut self, index: &Index) -> bool {
         self.adapter.observe(
             &index
@@ -72,16 +91,18 @@ impl Service {
         }
     }
     fn refresh(&mut self, force: bool) -> Result<Arc<Index>> {
+        let _guard = self.lock_index()?;
+        if self.snapshot.is_some() && !self.path.exists() {
+            self.reset();
+        }
         if self.snapshot.is_none()
-            && let Ok(bytes) = fs::read(&self.path)
-            && let Ok(index) = serde_json::from_slice::<Index>(&bytes)
-            && index.version == 1
+            && let Ok(index) = self.read()
         {
             self.adapter.seed(&index);
             self.signature = Some(signature(
                 &json!({"nodes":visible_nodes(&index),"issues":index.issues}),
             ));
-            self.snapshot = Some(Arc::new(index));
+            self.snapshot = Some(index);
         }
         let scan = self.adapter.scan(force)?;
         if scan.is_none()
@@ -93,7 +114,6 @@ impl Service {
         let index = create_index(records, issues)?;
         let next = signature(&json!({"nodes":visible_nodes(&index),"issues":index.issues}));
         if self.signature.as_ref() == Some(&next)
-            && self.path.exists()
             && let Some(index) = &self.snapshot
         {
             return Ok(index.clone());
@@ -785,11 +805,17 @@ mod tests {
         let metrics = service.adapter.metrics.clone();
         let next = service.refresh(false).unwrap();
         assert_eq!(next, first);
-        assert_eq!(fs::metadata(path).unwrap().modified().unwrap(), untouched);
+        assert_eq!(fs::metadata(&path).unwrap().modified().unwrap(), untouched);
         assert_eq!(
             service.adapter.metrics.metadata_reads,
             metrics.metadata_reads
         );
         assert_eq!(service.adapter.metrics.body_reads, metrics.body_reads);
+
+        // Invalidation by another process must discard the warm snapshot, too.
+        fs::remove_file(&path).unwrap();
+        assert!(service.read().is_err());
+        service.refresh(true).unwrap();
+        assert!(service.read().is_ok());
     }
 }

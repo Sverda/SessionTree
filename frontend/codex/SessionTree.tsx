@@ -1,6 +1,6 @@
 import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from 'react';
-import { ChevronDown, ChevronRight, LocateFixed, MessageCircle, Minus, Plus, RefreshCw, Scan, Search } from 'lucide-react';
+import { ChevronDown, ChevronRight, LocateFixed, MessageCircle, Minus, Plus, RefreshCw, Scan, Search, X } from 'lucide-react';
 import { selectTree } from '../../plugins/session-tree/src/core/tree.mjs';
 import { horizontalTree, horizontalEdgePath } from '../../plugins/session-tree/src/core/layout.mjs';
 import { panelChoices, panelNodeUrl } from '../../plugins/session-tree/src/ui/codex/panel-model.mjs';
@@ -206,6 +206,12 @@ export function SessionTreeApp() {
   const state = useSessionTree(), ui = useMemo(() => createI18n(state.locale), [state.locale]);
   const [query, setQuery] = useState(''), deferredQuery = useDeferredValue(query);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
+  const [notice, setNotice] = useState('');
+  useEffect(() => {
+    if (!notice) return;
+    const timer = window.setTimeout(() => setNotice(''), 6500);
+    return () => clearTimeout(timer);
+  }, [notice]);
   const [centerRequest, setCenterRequest] = useState(0);
   const panel = state.panel;
   const tree = useMemo(() => panel && panel.mode !== 'choose'
@@ -240,6 +246,7 @@ export function SessionTreeApp() {
     </header>
     <div id="status" className={'status' + (state.status.error ? ' error' : '')} role="status" aria-live="polite"
       hidden={!state.status.key} title={state.status.detail}>{state.status.key ? ui.t(state.status.key) : ''}</div>
+    {notice && <button className="desktop-notice" onClick={() => setNotice('')}><span role="status">{notice}</span><X size={15}/></button>}
     <main>
       {panel?.mode === 'choose' && <section id="picker" hidden={state.transitioning}>
         <p id="picker-note" className="note">{ui.t(choices.length ? 'choose' : 'none')}</p>
@@ -250,7 +257,7 @@ export function SessionTreeApp() {
           </button>)}</div>
       </section>}
       {panel && tree && geometry && <section id="family" aria-label={ui.t('title')} hidden={state.transitioning}>
-        <ThreadActions key={state.familyEpoch} panel={panel} locale={ui.locale} request={state.desktop} refresh={state.refresh}>
+        <ThreadActions key={state.familyEpoch} panel={panel} locale={ui.locale} request={state.desktop} refresh={state.refresh} setNotice={setNotice}>
           <Graph geometry={geometry} ancestors={tree.currentPath} panel={panel} ui={ui} query={deferredQuery} centerRequest={centerRequest} open={state.open} toggle={toggle} onLocate={locate}
             toolbar={toolbar}/>
         </ThreadActions>

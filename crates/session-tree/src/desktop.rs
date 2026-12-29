@@ -225,7 +225,9 @@ impl Desktop {
                 client.call(method, json!({"threadId":target}))?;
                 if action == "delete" {
                     // The host can close the panel before the UI requests another scan.
-                    let index = remove_cached(&service.path);
+                    let index = service
+                        .lock_index()
+                        .and_then(|_guard| remove_cached(&service.path));
                     let summary = remove_cached(&path(data, &target));
                     if index.is_err() || summary.is_err() {
                         return Ok(json!({"cleanupFailed":true}));
@@ -254,9 +256,7 @@ impl Server {
             .execute(operation, args, panel, &self.service)?;
         if confirmed_method(operation).is_some() {
             self.cached_panel = None;
-            self.service.adapter = CodexAdapter::new(self.service.adapter.home().to_owned());
-            self.service.snapshot = None;
-            self.service.signature = None;
+            self.service.reset();
         }
         let mut result = text_result(json!({"ok":true}), "SessionTree");
         result["_meta"] = json!({"desktop":data});
