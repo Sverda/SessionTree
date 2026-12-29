@@ -3,10 +3,10 @@ members = ["crates/session-tree-core", "crates/session-tree-codex", "crates/sess
 resolver = "3"
 
 [workspace.package]
-version = "0.8.0-desktop.1"
+version = "0.8.1-desktop.1"
 edition = "2024"
 license = "MIT"
-rust-version = "1.88"
+rust-version = "1.89"
 
 [workspace.dependencies]
 anyhow = "1"

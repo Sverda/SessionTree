@@ -26,8 +26,26 @@ fn saved(data: &Path, id: &str) -> Option<Value> {
     let value: Value = serde_json::from_slice(&bytes).ok()?;
     (value["id"] == id && value["text"].is_string()).then_some(value)
 }
-fn clear(data: &Path, id: &str) -> Result<()> {
-    match fs::remove_file(path(data, id)) {
+// Panels in separate MCP processes share the same data directory. Hold this guard
+// from before reading the conversation until the summary has been persisted.
+fn lock_thread(data: &Path, id: &str) -> Result<fs::File> {
+    let mut options = fs::File::options();
+    options.read(true).write(true).create(true).truncate(false);
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::OpenOptionsExt;
+        // FILE_FLAG_DELETE_ON_CLOSE also cleans up if the MCP process exits unexpectedly.
+        options.custom_flags(0x04000000);
+    }
+    let file = options
+        .open(data.join(format!("{id}.lock")))
+        .context("storage")?;
+    file.try_lock().context("busy")?;
+    Ok(file)
+}
+
+fn remove_cached(file: &Path) -> Result<()> {
+    match fs::remove_file(file) {
         Ok(()) => Ok(()),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(()),
         Err(_) => bail!("storage"),
@@ -89,6 +107,7 @@ impl Desktop {
         if self.job.as_ref().is_some_and(|(_, job)| !job.is_finished()) {
             bail!("busy")
         }
+        let guard = lock_thread(data, &target)?;
         let source = service.adapter.summary_source(&target)?;
         let home = service.adapter.home().to_owned();
         let file = path(data, &target);
@@ -96,6 +115,7 @@ impl Desktop {
         let title = node["title"].clone();
         let id = target.clone();
         let task = std::thread::spawn(move || {
+            let _guard = guard;
             let messages = session_tree_codex::summary_messages(&source, &id).context("no_text")?;
             let mut client = Client::start(&home, 110)?;
             let text = client.summarize(json!({"title":title,"messages":messages}), polish)?;
@@ -180,7 +200,8 @@ impl Desktop {
             "summarize" => self.start_summary(service, data, node, target, args["polish"] == true),
             _ if self.running(&target) => bail!("busy"),
             "clear_summary" => {
-                clear(data, &target)?;
+                let _guard = lock_thread(data, &target)?;
+                remove_cached(&path(data, &target))?;
                 Ok(json!({}))
             }
             "prepare" => self.prepare(target, host, args),
@@ -196,13 +217,19 @@ impl Desktop {
             action => {
                 let method = confirmed_method(action).context("unsupported")?;
                 self.confirm(&target, &host, action, &args["ticket"])?;
+                let _guard = lock_thread(data, &target)?;
                 let (mut client, live) = Client::for_thread(home, &target)?;
                 if live["status"]["type"] == "active" && action != "restore" {
                     bail!("locked")
                 }
                 client.call(method, json!({"threadId":target}))?;
-                if action == "delete" && clear(data, &target).is_err() {
-                    return Ok(json!({"cleanupFailed":true}));
+                if action == "delete" {
+                    // The host can close the panel before the UI requests another scan.
+                    let index = remove_cached(&service.path);
+                    let summary = remove_cached(&path(data, &target));
+                    if index.is_err() || summary.is_err() {
+                        return Ok(json!({"cleanupFailed":true}));
+                    }
                 }
                 Ok(json!({}))
             }
@@ -248,6 +275,17 @@ mod tests {
             "mode":"current", "nativeId":ROOT,
             "index":{"nodes":[{"id":key(ROOT),"nativeId":ROOT},{"id":key(CHILD),"nativeId":CHILD}]}
         })
+    }
+
+    #[test]
+    fn summary_locks_are_shared_between_panels_and_scoped_to_one_thread() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path();
+        let guard = lock_thread(data, CHILD).unwrap();
+        assert_eq!(lock_thread(data, CHILD).unwrap_err().to_string(), "busy");
+        let _other = lock_thread(data, ROOT).unwrap();
+        drop(guard);
+        assert!(lock_thread(data, CHILD).is_ok());
     }
 
     #[test]
@@ -313,7 +351,7 @@ mod tests {
         nodes[1]["latestMessages"] = json!({"user":"a follow-up"});
         desktop.decorate(&mut panel, data);
         assert_eq!(panel["index"]["nodes"][1]["summaryStale"], true);
-        clear(data, CHILD).unwrap();
+        remove_cached(&path(data, CHILD)).unwrap();
         assert!(saved(data, CHILD).is_none());
     }
 }

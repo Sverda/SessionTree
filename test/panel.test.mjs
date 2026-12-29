@@ -29,6 +29,15 @@ test('missing host context requires explicit selection and unknown current threa
   assert.deepEqual(panelChoices(data, 'branch').map(n => n.nativeId), [ids[1]]);
 });
 
+test('an archived conversation can be selected for restoration without opening it', () => {
+  const data = createIndex([{ ...node(ids[0], 'Archived'), archived: true }]);
+  const [choice] = panelChoices(data);
+  const panel = panelSnapshot(data, undefined, choice.nativeId);
+  assert.equal(panel.mode, 'selected');
+  assert.equal(panel.index.nodes[0].archived, true);
+  assert.equal(panelNodeUrl(panel.index.nodes[0]), null);
+});
+
 test('compact tree collapses branches and reveals matching descendants with their ancestry', () => {
   const data = selectFamily(index(), `codex:${ids[1]}`), collapsed = new Set([`codex:${ids[0]}`]);
   assert.deepEqual(panelRows(data, { collapsed }).map(r => [r.node.title, r.depth, r.folded]), [['Root', 0, true]]);

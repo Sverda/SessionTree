@@ -83,7 +83,12 @@ export function useSessionTree() {
       }
     }
     controller.current = {
-      desktop: (operation, args) => bridge.desktop(operation, args),
+      async desktop(operation, args) {
+        const result = await bridge.desktop(operation, args);
+        // The next refresh must return to the picker if its selected conversation was deleted.
+        if (operation === 'delete' && selected === args.target_id) selected = undefined;
+        return result;
+      },
       load,
       select(id) { selected = id; void load({ context: true }); },
       async open(node) {

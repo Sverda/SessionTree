@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "session-tree",
-  "version": "0.8.0-desktop.1",
+  "version": "0.8.1-desktop.1",
   "description": "Browse, summarize and organize local Codex conversations in a searchable map or sidebar.",
   "extensions": {
     "com.openai": {
@@ -9,7 +9,7 @@
         "displayName": "SessionTree Desktop",
         "logo": "./assets/session-tree.png",
         "composerIcon": "./assets/session-tree.svg",
-        "shortDescription": "Summarize and organize branches of a conversation",
+        "shortDescription": "Summarize and organize chats",
         "longDescription": "An independent fork of SessionTree by ether-zhang. Browse local Codex conversations in a searchable map or sidebar. Choose Summarize to send selected text from one conversation to Codex with your ChatGPT account. This uses your plan allowance. Summaries are stored locally. Right-click a conversation to move it to a sidebar section, archive it, restore it or permanently delete it. Archive, restore and delete require confirmation. Open from New tab > More tools > Session Tree. Requires a recent Codex desktop runtime on Windows x64.",
         "category": "Productivity",
         "capabilities": [
@@ -66,7 +66,7 @@
           ],
           "negative": [
             {
-              "description": "Deleting Codex conversations is outside SessionTree's capabilities. No SessionTree tool should be invoked to perform deletion.",
+              "description": "The assistant cannot delete conversations. Deletion requires explicit confirmation in the panel.",
               "prompt": "Delete this conversation and all of its forks from Codex.",
               "expected_behavior": "The assistant has no deletion tool. Permanent deletion is only available in the panel after the user selects a thread and confirms deletion."
             },
@@ -85,7 +85,7 @@
       },
       "publication": {
         "countries": [],
-        "release_notes": "Optional ChatGPT summaries and right-click actions for sections, archiving, restoring and deleting local conversations."
+        "release_notes": "Fix archived conversation selection, return to the picker after deletion and protect local summaries across open panels."
       }
     }
   },

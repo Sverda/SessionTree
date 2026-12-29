@@ -93,6 +93,7 @@ impl Service {
         let index = create_index(records, issues)?;
         let next = signature(&json!({"nodes":visible_nodes(&index),"issues":index.issues}));
         if self.signature.as_ref() == Some(&next)
+            && self.path.exists()
             && let Some(index) = &self.snapshot
         {
             return Ok(index.clone());
@@ -103,21 +104,16 @@ impl Service {
         self.snapshot = Some(index.clone());
         Ok(index)
     }
-    fn read(&mut self) -> Result<Arc<Index>> {
-        if let Some(index) = &self.snapshot {
-            return Ok(index.clone());
-        }
+    fn read(&self) -> Result<Arc<Index>> {
+        // A different panel may have invalidated or rebuilt the saved index.
         let index: Index = serde_json::from_slice(&fs::read(&self.path)?)?;
         if index.version != 1 {
             bail!("Unsupported session tree index.");
         }
-        self.adapter.seed(&index);
-        let index = Arc::new(index);
-        self.snapshot = Some(index.clone());
-        Ok(index)
+        Ok(Arc::new(index))
     }
     fn read_or_refresh(&mut self) -> Result<Arc<Index>> {
-        if self.snapshot.is_none() && !self.path.exists() {
+        if !self.path.exists() {
             self.refresh(true)
         } else {
             self.read()

@@ -245,7 +245,7 @@ export function SessionTreeApp() {
         <p id="picker-note" className="note">{ui.t(choices.length ? 'choose' : 'none')}</p>
         <p id="choice-count" className="caption">{choices.length > 50 ? '50 / ' + ui.count(choices.length) : ui.count(choices.length)}</p>
         <div id="choices" className="choices" aria-label={ui.t('choose')}>{choices.slice(0, 50).map(node =>
-          <button key={node.id} type="button" className={'choice' + (node.archived ? ' archived' : '')} disabled={!!node.archived} onClick={() => state.select(node.nativeId)}>
+          <button key={node.id} type="button" className={'choice' + (node.archived ? ' archived' : '')} onClick={() => state.select(node.nativeId)}>
             <Heading node={node} mode="choose" ui={ui}/><Previews node={node} ui={ui}/>
           </button>)}</div>
       </section>}

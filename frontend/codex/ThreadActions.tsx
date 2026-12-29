@@ -186,7 +186,7 @@ export function ThreadActions({ panel, locale, request, refresh, children }: {
       } else {
         const result = await invoke(operation, node.nativeId, { ticket: popup?.result?.ticket });
         setNotice(result.cleanupFailed
-          ? t('Usunięto wątek, ale pozostał lokalny skrót.', 'Thread deleted. The local summary could not be removed.')
+          ? t('Usunięto wątek, ale nie udało się wyczyścić wszystkich lokalnych danych.', 'Thread deleted. Some local data could not be removed.')
           : actions[operation].success);
       }
       refresh();
