@@ -73,6 +73,10 @@ export function useThreadMenu(node: SessionNode) {
   };
 }
 
+function summaryDisabled(node: SessionNode, busy?: string) {
+  return !node.summary && (!!busy || !!node.previewPending);
+}
+
 export function ThreadButtons({node}: {node: SessionNode}) {
   const controls = useThreadControls(node);
   if (!controls || !node.nativeId) return null;
@@ -85,7 +89,7 @@ export function ThreadButtons({node}: {node: SessionNode}) {
     : t('Podsumuj','Summarize');
   const more = t('Opcje wątku','Thread options');
   return <div className="thread-buttons">
-    <button className={node.summaryStale ? 'outdated' : ''} disabled={loading || (!!busy && !node.summary)}
+    <button className={node.summaryStale ? 'outdated' : ''} disabled={loading || summaryDisabled(node, busy)}
       title={node.summary ? t('Pokaż pełne podsumowanie','Show full summary') : t('Podsumuj przez Codexa. Korzysta z limitu ChatGPT.','Summarize with Codex. Uses your ChatGPT allowance.')}
       aria-label={label + ' · ' + node.title} onClick={() => openSummary(node)}>
       {loading ? <LoaderCircle size={13} className="spin"/> : <Sparkles size={13}/>}<span>{label}</span>
@@ -153,13 +157,14 @@ export function ThreadActions({ panel, visible, locale, request, refresh, setNot
     return () => { live = false; clearTimeout(timer); };
   }, [current, visible, invoke]);
 
-  // Keep the draft across group refreshes unless its target has left this panel.
+  // Menus follow incoming previews. Editors retain their original title for conflict checks.
+  const currentNode = popup && panel.index.nodes.find(n => n.nativeId === popup.node.nativeId && !n.missing);
   useEffect(() => {
-    if (popup && !panel.index.nodes.some(n => n.nativeId === popup.node.nativeId && !n.missing)) {
+    if (popup && !currentNode) {
       setPopup(undefined);
       setNotice(errorText(new Error('scope'), t));
     }
-  }, [popup, panel, setNotice, t]);
+  }, [popup, currentNode, setNotice, t]);
 
   const titleTarget = popup?.view === 'rename' && popup.result?.running ? popup.node.nativeId : undefined;
   const onDraft = useEffectEvent((isTitle: boolean, result?: DesktopResult, error?: unknown) => {
@@ -272,8 +277,8 @@ export function ThreadActions({ panel, visible, locale, request, refresh, setNot
     } finally { setSaving(false); }
   }
 
-  const node = popup?.node;
   const view = popup?.view;
+  const node = view === 'menu' || view === 'summary' ? currentNode : popup?.node;
   const action = view && Object.hasOwn(actions, view) ? view as Action : undefined;
   const archive = node?.archived ? 'restore' : 'archive';
   const move = t('Przenieś do sekcji', 'Move to section');
@@ -300,7 +305,7 @@ export function ThreadActions({ panel, visible, locale, request, refresh, setNot
         </div>
         {view!=='menu' && view!=='groups' && <div className="target-name" dir="auto">{node.title}</div>}
         {view==='menu' && <>
-          <button disabled={!node.summary && !!busy} onClick={()=>openSummary(node)}>
+          <button disabled={summaryDisabled(node, busy)} onClick={()=>openSummary(node)}>
             <Sparkles size={16}/>{node.summary ? t('Pokaż podsumowanie','View summary') : t('Podsumuj przez Codexa','Summarize with Codex')}</button>
           <button onClick={() => show({ node, view: 'rename' })} title={t('Propozycja korzysta z limitu ChatGPT.', 'Suggestions use your ChatGPT allowance.')}>
             <Pencil size={16}/><span>{rename}<small>{t('Propozycja zużyje część limitu ChatGPT', 'Suggestion uses your ChatGPT allowance')}</small></span>
@@ -322,7 +327,7 @@ export function ThreadActions({ panel, visible, locale, request, refresh, setNot
           <p>{t('Odświeżenie zużywa część limitu ChatGPT.','Refreshing uses your ChatGPT allowance.')}</p>
           <div className="dialog-buttons">
             <button disabled={saving||locked} onClick={()=>apply('clear_summary', node)}>{t('Usuń skrót','Remove summary')}</button>
-            <button className="primary" disabled={saving||!!busy} onClick={()=>apply('summarize', node, language)}><RefreshCw size={14}/>{t('Odśwież','Refresh')}</button>
+            <button className="primary" disabled={saving || !!busy || node.previewPending} onClick={()=>apply('summarize', node, language)}><RefreshCw size={14}/>{t('Odśwież','Refresh')}</button>
           </div>
         </>}
         {view==='sections' && <div className="section-list">

@@ -26,8 +26,12 @@ fn write_json(path: &Path, value: &impl serde::Serialize) -> Result<()> {
     let directory = path.parent().context("Missing data directory")?;
     fs::create_dir_all(directory)?;
     let mut temporary = tempfile::NamedTempFile::new_in(directory)?;
-    serde_json::to_writer_pretty(&mut temporary, value)?;
-    temporary.write_all(b"\n")?;
+    {
+        let mut writer = io::BufWriter::new(&mut temporary);
+        serde_json::to_writer_pretty(&mut writer, value)?;
+        writer.write_all(b"\n")?;
+        writer.flush()?;
+    }
     temporary.as_file().sync_all()?;
     temporary.persist(path).map_err(|error| error.error)?;
     Ok(())
@@ -51,7 +55,7 @@ struct Service {
 }
 impl Service {
     fn reset(&mut self) {
-        self.adapter = CodexAdapter::new(self.adapter.home().to_owned());
+        self.adapter.reset_cache();
         self.snapshot = None;
         self.signature = None;
     }
@@ -119,7 +123,8 @@ impl Service {
         {
             return Ok(index.clone());
         }
-        write_json(&self.path, &index)?;
+        // A failed publish must not strand the old snapshot on its last pending batch.
+        write_json(&self.path, &index).inspect_err(|_| self.adapter.retry_scan())?;
         self.signature = Some(next);
         let index = Arc::new(index);
         self.snapshot = Some(index.clone());
@@ -730,14 +735,12 @@ mod tests {
         }
     }
 
-    #[test]
-    fn large_tree_finishes_in_batches_without_new_messages_or_reopening() {
-        let root = tempfile::tempdir().unwrap();
-        let home = root.path().join("profile");
+    fn nested_tree(root: &Path, count: usize) -> (Server, Value) {
+        let home = root.join("profile");
         let sessions = home.join("sessions");
         fs::create_dir_all(&sessions).unwrap();
         let id = |i| format!("00000000-0000-4000-8000-{i:012}");
-        for i in 0..70 {
+        for i in 0..count {
             let parent = (i != 0).then(|| id(i - 1));
             let meta =
                 json!({"type":"session_meta","payload":{"id":id(i),"forked_from_id":parent}});
@@ -749,8 +752,59 @@ mod tests {
             )
             .unwrap();
         }
-        let mut server = test_server(root.path(), home);
-        let meta = json!({"threadId":id(69)});
+        (test_server(root, home), json!({"threadId":id(count - 1)}))
+    }
+
+    #[test]
+    fn rebuilding_a_removed_index_still_respects_the_panel_budget() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut server, meta) = nested_tree(root.path(), 70);
+        server
+            .call("open_session_tree_button", &json!({}), &meta)
+            .unwrap();
+        fs::remove_file(&server.service.path).unwrap();
+        server
+            .call("session_tree_panel_data", &json!({}), &meta)
+            .unwrap();
+        assert_eq!(server.service.adapter.metrics.body_reads, 32);
+    }
+
+    #[test]
+    fn a_failed_final_write_retries_without_another_message() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut server, meta) = nested_tree(root.path(), 33);
+        let first = server
+            .call("open_session_tree_button", &json!({}), &meta)
+            .unwrap();
+        let panel = &first["_meta"]["sessionTreePanel"];
+        let args = json!({"since_revision":panel["revision"]});
+        let path = server.service.path.clone();
+        server.service.path = root.path().join("data/blocked.json");
+        fs::create_dir(&server.service.path).unwrap();
+        assert!(
+            server
+                .call("session_tree_panel_data", &args, &meta)
+                .is_err()
+        );
+        server.service.path = path;
+        let result = server
+            .call("session_tree_panel_data", &args, &meta)
+            .unwrap();
+        let nodes = result["_meta"]["sessionTreePanel"]["index"]["nodes"]
+            .as_array()
+            .unwrap();
+        assert_eq!(nodes.len(), 33);
+        assert!(
+            nodes
+                .iter()
+                .all(|n| n["latestMessages"]["user"] == "hello" && n["previewPending"] != true)
+        );
+    }
+
+    #[test]
+    fn large_tree_finishes_in_batches_without_new_messages_or_reopening() {
+        let root = tempfile::tempdir().unwrap();
+        let (mut server, meta) = nested_tree(root.path(), 70);
         let mut panel = server
             .call("open_session_tree_button", &json!({}), &meta)
             .unwrap()["_meta"]["sessionTreePanel"]
@@ -759,7 +813,7 @@ mod tests {
         loop {
             let nodes = panel["index"]["nodes"].as_array().unwrap();
             assert_eq!(nodes.len(), 70);
-            assert_eq!(panel["index"]["rootId"], key(&id(0)));
+            assert_eq!(panel["index"]["rootId"], nodes[0]["id"]);
             assert_eq!(nodes[69]["latestMessages"]["user"], "hello");
             let remaining = nodes.iter().filter(|n| n["previewPending"] == true).count();
             assert!(remaining < pending);

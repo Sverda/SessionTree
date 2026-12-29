@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createIndex, selectFamily } from '../plugins/session-tree/src/core/tree.mjs';
 import { panelSnapshot, panelChoices, panelRows, panelNodeUrl } from '../plugins/session-tree/src/ui/codex/panel-model.mjs';
 import { ids } from './helpers.mjs';
-import { conversationIndex, messagePreviewLines } from '../plugins/session-tree/src/ui/codex/conversation-view.mjs';
+import { conversationIndex, messagePreviewLines, panelProgress } from '../plugins/session-tree/src/ui/codex/conversation-view.mjs';
 
 const node = (nativeId, title, parentId = null) => ({ id: `codex:${nativeId}`, nativeId, agent: 'codex', title,
   parentId: parentId && `codex:${parentId}`, openUrl: `codex://threads/${nativeId}` });
@@ -76,4 +76,16 @@ test('node subtitles keep independent user and Codex lines, including old indexe
     ['用户：暂无可读消息', 'Codex：answer only']);
   assert.deepEqual(messagePreviewLines({}), ['用户：暂无可读消息', 'Codex：暂无可读消息']);
   assert.deepEqual(messagePreviewLines({ missing: true }), ['用户：来源会话不可用', 'Codex：来源会话不可用']);
+});
+
+test('progress counts real conversations, including archived ones, and skips the picker queue', () => {
+  const panel = { mode: 'current', index: { nodes: [
+    { previewPending: true, archived: true }, { previewPending: true, summary: 'cached' },
+    { previewStatus: { user: 'empty' } }, { previewStatus: { user: 'unavailable' } },
+    { missing: true }, { subagent: true, previewPending: true },
+  ] } };
+  assert.deepEqual(panelProgress(panel), { count: 4, pending: 2 });
+  assert.deepEqual(panelProgress({ ...panel, mode: 'choose' }), { count: 4, pending: 0 });
+  for (const item of panel.index.nodes) delete item.previewPending;
+  assert.deepEqual(panelProgress(panel), { count: 4, pending: 0 });
 });

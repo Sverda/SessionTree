@@ -230,7 +230,7 @@ export function SessionTreeApp() {
     return () => clearTimeout(timer);
   }, [notice]);
   const [centerRequest, setCenterRequest] = useState(0);
-  const panel = state.panel;
+  const { panel, count = 0, pending = 0 } = state;
   const tree = useMemo(() => panel && panel.mode !== 'choose'
     ? selectTree(panel.index, { query: deferredQuery, archived: true }) : null, [panel, deferredQuery]);
   const geometry = useMemo(() => tree && horizontalTree(tree, { collapsed, query: deferredQuery, height: 141 }) as Geometry,
@@ -248,12 +248,12 @@ export function SessionTreeApp() {
     setCenterRequest(value => value + 1);
   }, [tree]);
   const choices = panel?.mode === 'choose' ? panelChoices(panel.index, deferredQuery) as SessionNode[] : [];
-  const count = panel?.index.nodes.filter(node => !node.missing).length || 0;
-  const pending = panel && tree ? panel.index.nodes.filter(node => node.previewPending && !node.missing).length : 0;
-  const starting = state.transitioning && !state.status.error;
-  const progress = pending && !state.status.error ? count - pending : null;
+  const status = state.status.key ? state.status : state.navigation;
+  const failed = state.status.key === 'error';
+  const starting = state.transitioning && !failed;
+  const progress = pending && !failed ? count - pending : null;
   const toolbar = useMemo(() => {
-    const loading = ui.locale === 'pl' ? 'Wczytuję podglądy' : ui.locale === 'en' ? 'Loading previews' : ui.t('loading');
+    const loading = ui.t('loadingPreviews');
     const caption = progress === null ? ui.count(count) :
       <span className="preview-progress" role="status" aria-atomic="true" title={loading}>
         <span>{loading}</span><span dir="ltr">{progress} / {count}</span>
@@ -271,12 +271,12 @@ export function SessionTreeApp() {
         placeholder={ui.t('search')} aria-label={ui.t('search')} onChange={event => setQuery(event.target.value)}/></label>
       <button id="refresh" className="icon-button" title={ui.t('refresh')} aria-label={ui.t('refresh')} disabled={state.loading} onClick={state.refresh}><RefreshCw size={17}/></button>
     </header>
-    <div id="status" className={'status' + (state.status.error ? ' error' : starting ? ' starting' : '')} role="status" aria-live="polite"
-      hidden={!state.status.key && !starting} title={state.status.detail}>
-      {starting ? <><LoaderCircle className="spin" size={15}/>{ui.locale === 'pl' ? 'Wczytuję drzewo rozmów…' : ui.locale === 'en' ? 'Loading conversation tree…' : ui.t('loading')}</> : state.status.key && ui.t(state.status.key)}
+    <div id="status" className={'status' + ((failed || status.key === 'openError') ? ' error' : starting ? ' starting' : '')} role="status" aria-live="polite"
+      hidden={!status.key && !starting} title={status.detail}>
+      {starting ? <><LoaderCircle className="spin" size={15}/>{ui.t('loadingTree')}</> : status.key && ui.t(status.key)}
     </div>
     {notice && <button className="desktop-notice" onClick={() => setNotice('')}><span role="status">{notice}</span><X size={15}/></button>}
-    <main aria-busy={starting || progress !== null} className={state.status.error ? 'load-failed' : undefined}>
+    <main aria-busy={starting || progress !== null} className={failed ? 'load-failed' : undefined}>
       {starting && <TreeSkeleton/>}
       {panel?.mode === 'choose' && <section id="picker" hidden={state.transitioning}>
         <p id="picker-note" className="note">{ui.t(choices.length ? 'choose' : 'none')}</p>

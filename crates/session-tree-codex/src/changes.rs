@@ -2,7 +2,7 @@
 use anyhow::Result;
 use rusqlite::{Connection, OpenFlags};
 use std::{
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeMap,
     fs,
     path::{Path, PathBuf},
     time::Duration,
@@ -48,7 +48,8 @@ pub fn path_key(path: &Path) -> String {
 #[derive(Default)]
 pub struct Changes {
     pub paths: BTreeMap<String, PathBuf>,
-    pub deferred: BTreeSet<PathBuf>,
+    // Each log is queued at most once per scan, in the order it was deferred.
+    pub deferred: Vec<PathBuf>,
     pub full: bool,
     pub names: bool,
     pub state: bool,
@@ -95,7 +96,7 @@ impl ChangeTracker {
         }
     }
     pub fn defer_preview(&mut self, path: &Path) {
-        self.pending.deferred.insert(path.to_owned());
+        self.pending.deferred.push(path.to_owned());
     }
     pub fn retry(&mut self) {
         self.initialized = false;
@@ -115,7 +116,6 @@ impl ChangeTracker {
         if first || opening || database_changed {
             self.pending.state = true;
             self.pending.names = first || opening;
-            self.pending.database = self.db.is_some();
             self.pending.discover = self.db.is_none();
             self.pending.full = first && self.db.is_none();
             self.pending.paths.extend(self.focused.clone());

@@ -17,6 +17,17 @@ use std::{
     time::SystemTime,
 };
 
+const MIB: usize = 1024 * 1024;
+const PREVIEW_BUDGET: usize = 64 * MIB;
+
+fn preview_cost(path: &Path, size: u64) -> usize {
+    if path.extension().is_some_and(|ext| ext == "zst") {
+        return PREVIEW_BUDGET;
+    }
+    // A batch allows at most 32 logs, even if they are tiny.
+    (size as usize).saturating_mul(4).clamp(2 * MIB, 15 * MIB)
+}
+
 pub fn valid_id(value: &str) -> bool {
     value.len() == 36
         && value.bytes().enumerate().all(|(i, c)| {
@@ -333,14 +344,27 @@ impl CodexAdapter {
         Ok(path)
     }
 
+    pub fn reset_cache(&mut self) {
+        // Another panel may invalidate the index in the middle of a bounded request.
+        let mut fresh = Self::new(self.home_alias.clone());
+        fresh.focused = self.focused.take();
+        fresh.preview_budget = self.preview_budget;
+        *self = fresh;
+    }
+
     pub fn begin_request(&mut self) {
-        self.preview_budget = 64 * 1024 * 1024;
+        self.preview_budget = PREVIEW_BUDGET;
     }
     pub fn seed(&mut self, index: &session_tree_core::Index) {
         self.seeded = index
             .nodes
             .iter()
-            .filter(|node| node.agent == "codex" && !node.missing)
+            // A database-only placeholder cannot supply the actual parent.
+            .filter(|node| {
+                node.agent == "codex"
+                    && !node.missing
+                    && node.extra.get("ancestryUnknown") != Some(&Value::Bool(true))
+            })
             .filter_map(|node| node.native_id.clone().map(|id| (id, node.clone())))
             .collect();
     }
@@ -395,13 +419,13 @@ impl CodexAdapter {
             change.database = false;
             change.full = true;
         }
-        match self.scan_changes(change) {
-            Ok(value) => Ok(Some(value)),
-            Err(error) => {
-                self.changes.retry();
-                Err(error)
-            }
-        }
+        self.scan_changes(change)
+            .map(Some)
+            .inspect_err(|_| self.retry_scan())
+    }
+
+    pub fn retry_scan(&mut self) {
+        self.changes.retry();
     }
     fn scan_changes(&mut self, change: Changes) -> Result<(Vec<Node>, Vec<Value>)> {
         fs::read_dir(&self.home)?;
@@ -490,17 +514,19 @@ impl CodexAdapter {
         }
         let mut records = BTreeMap::new();
         let mut seen = BTreeSet::new();
-        let mut preview_budget = self.preview_budget;
-        // Finish queued previews before new writes can spend the next batch's budget.
-        let deferred = &change.deferred;
-        let queued = deferred.iter().filter_map(|path| files.get_key_value(path));
+        // Keep old work ahead of new writes, regardless of filename order.
+        let deferred: BTreeSet<_> = change.deferred.iter().collect();
+        let queued = change
+            .deferred
+            .iter()
+            .filter_map(|path| files.get_key_value(path));
         let rest = files.iter().filter(|(path, _)| !deferred.contains(*path));
         for (path, archived) in queued.chain(rest) {
             let previous = self.cache.get(path);
             let check = change.full
                 || previous.is_none()
-                || deferred.contains(path)
-                || change.paths.contains_key(&path_key(path));
+                || change.paths.contains_key(&path_key(path))
+                || (self.preview_budget > 0 && deferred.contains(path));
             let stamp = if check {
                 fs::metadata(path).map(|info| (Stamp::new(&info, path), Some(info)))
             } else {
@@ -508,20 +534,17 @@ impl CodexAdapter {
             };
             let result: Result<Cached> = (|| {
                 let (stamp, info) = stamp?;
-                let unchanged = previous.is_some_and(|previous| previous.stamp == stamp);
-                let appended = previous.is_some_and(|previous| {
-                    stamp.size > previous.stamp.size && stamp.identity == previous.stamp.identity
+                // Keep the last readable excerpt if an append has to wait for another batch.
+                let prior = previous.filter(|entry| {
+                    entry.stamp == stamp
+                        || (stamp.size > entry.stamp.size && stamp.identity == entry.stamp.identity)
                 });
-                let meta = if unchanged || appended {
-                    previous.unwrap().meta.clone()
+                let meta = if let Some(entry) = prior {
+                    entry.meta.clone()
                 } else {
                     if let Some(saved) = ids_by_path
                         .get(&path_key(path))
                         .and_then(|id| self.seeded.get(id))
-                        // A database-only placeholder cannot supply the actual parent.
-                        .filter(|node| {
-                            node.extra.get("ancestryUnknown") != Some(&Value::Bool(true))
-                        })
                     {
                         let parent = saved
                             .parent_id
@@ -549,45 +572,28 @@ impl CodexAdapter {
                 let parent = first(&[forked, spawned]);
                 let is_subagent =
                     !spawned.is_empty() || subagent(&meta["source"]) || subagent(&row["source"]);
-                let mut preview = if unchanged {
-                    previous.and_then(|previous| previous.preview.clone())
-                } else {
-                    None
-                };
-                let mut file_issues = if unchanged {
-                    previous.unwrap().issues.clone()
-                } else {
-                    vec![]
-                };
                 let focused = self.focused.as_ref().is_none_or(|ids| ids.contains(id));
-                let cost = if path.extension().is_some_and(|ext| ext == "zst") {
-                    64 * 1024 * 1024usize
-                } else {
-                    // Limit the panel to 32 files even when every log is small.
-                    (stamp.size as usize)
-                        .saturating_mul(4)
-                        .clamp(2 * 1024 * 1024, 15 * 1024 * 1024)
-                };
+                let mut preview = prior.and_then(|entry| entry.preview.clone());
+                let mut file_issues = prior
+                    .filter(|entry| entry.stamp == stamp)
+                    .map(|entry| entry.issues.clone())
+                    .unwrap_or_default();
                 let mut extra = BTreeMap::new();
-                let needs_preview =
-                    focused && !is_subagent && preview.is_none() && file_issues.is_empty();
-                if needs_preview && cost > preview_budget {
+                let cost = preview_cost(path, stamp.size);
+                let needs_preview = focused
+                    && !is_subagent
+                    && file_issues.is_empty()
+                    && preview.as_ref().is_none_or(|p| p.stamp != stamp);
+                if needs_preview && cost > self.preview_budget {
                     self.changes.defer_preview(path);
                     extra.insert("previewPending".into(), Value::Bool(true));
                 } else if needs_preview {
-                    preview_budget -= cost;
+                    self.preview_budget -= cost;
                     self.metrics.body_reads += 1;
                     let info = info.map(Ok).unwrap_or_else(|| fs::metadata(path))?;
-                    match preview::read_previews(
-                        path,
-                        previous.and_then(|previous| previous.preview.as_ref()),
-                        &info,
-                    ) {
+                    match preview::read_previews(path, preview.as_ref(), &info) {
                         Ok(next) => preview = Some(next),
                         Err(_) => {
-                            if appended {
-                                preview = previous.and_then(|previous| previous.preview.clone());
-                            }
                             file_issues.push(json!({"kind":"preview-unavailable","id":key(id),"message":"此会话的最新消息暂不可读。"}));
                         }
                     }
@@ -719,7 +725,6 @@ impl CodexAdapter {
                 }
             }
         }
-        self.preview_budget = preview_budget;
         self.cache.retain(|path, _| seen.contains(path));
         if let Some(ids) = self.focused.clone() {
             self.observe(&ids.into_iter().collect::<Vec<_>>());
@@ -788,6 +793,78 @@ fn insert_record(records: &mut BTreeMap<String, Node>, record: Node) {
 mod tests {
     use super::*;
     use std::io::Write;
+    #[test]
+    fn changed_logs_do_not_jump_ahead_of_waiting_previews() {
+        let root = tempfile::tempdir().unwrap();
+        let sessions = root.path().join("sessions");
+        fs::create_dir(&sessions).unwrap();
+        let ids = [1, 2, 3].map(|i| format!("00000000-0000-4000-8000-{i:012}"));
+        let paths = ids
+            .each_ref()
+            .map(|id| sessions.join(format!("rollout-{id}.jsonl")));
+        for (id, path) in ids.iter().zip(&paths) {
+            let meta = json!({"type":"session_meta","payload":{"id":id}});
+            fs::write(path, format!("{meta}\n")).unwrap();
+        }
+        let mut adapter = CodexAdapter::new(root.path().into());
+        adapter.observe(&ids);
+        for (i, path) in paths.iter().enumerate() {
+            adapter.preview_budget = preview_cost(path, 1);
+            let (records, _) = adapter.scan(true).unwrap().unwrap();
+            assert_eq!(adapter.metrics.body_reads, i + 1);
+            assert!(!records[i].extra.contains_key("previewPending"));
+            // A new write goes behind the remaining conversations in the queue.
+            writeln!(
+                fs::OpenOptions::new().append(true).open(path).unwrap(),
+                "{{}}"
+            )
+            .unwrap();
+        }
+    }
+
+    #[test]
+    fn deferred_append_preserves_the_previous_excerpt_and_reads_the_new_message() {
+        let root = tempfile::tempdir().unwrap();
+        let sessions = root.path().join("sessions");
+        fs::create_dir(&sessions).unwrap();
+        let id = "00000000-0000-4000-8000-000000000001";
+        let path = sessions.join("rollout-chat.jsonl");
+        let mut log = File::create(&path).unwrap();
+        writeln!(
+            log,
+            "{}",
+            json!({"type":"session_meta","payload":{"id":id}})
+        )
+        .unwrap();
+        writeln!(
+            log,
+            "{}",
+            json!({"type":"event_msg","payload":{"type":"user_message","message":"original"}})
+        )
+        .unwrap();
+        let mut adapter = CodexAdapter::new(root.path().into());
+        adapter.observe(&[id.into()]);
+        adapter.scan(true).unwrap();
+        writeln!(
+            log,
+            "{}",
+            json!({"type":"event_msg","payload":{"type":"agent_message","message":"response"}})
+        )
+        .unwrap();
+        adapter.preview_budget = 0;
+        let (waiting, _) = adapter.scan(true).unwrap().unwrap();
+        assert_eq!(waiting[0].extra["previewPending"], true);
+        assert_eq!(waiting[0].extra["latestMessages"]["user"], "original");
+        adapter.begin_request();
+        let (ready, _) = adapter.scan(false).unwrap().unwrap();
+        assert_eq!(
+            ready[0].extra["latestMessages"],
+            json!({"user":"original","assistant":"response"})
+        );
+        assert!(!ready[0].extra.contains_key("previewPending"));
+        assert_eq!(adapter.metrics.body_reads, 2);
+    }
+
     #[test]
     fn foreground_uses_database_versions_and_only_reads_the_selected_log() {
         let root = tempfile::tempdir().unwrap();

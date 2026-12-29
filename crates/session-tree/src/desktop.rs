@@ -117,8 +117,10 @@ impl Desktop {
                 };
                 let active = self.summarizing(id);
                 if let Some(record) = saved(data, id) {
-                    node["summaryStale"] =
-                        json!(record["fingerprint"] != signature(&node["latestMessages"]));
+                    node["summaryStale"] = json!(
+                        node["previewPending"] != true
+                            && record["fingerprint"] != signature(&node["latestMessages"])
+                    );
                     node["summary"] = record["text"].clone();
                 }
                 if active {
@@ -272,6 +274,7 @@ impl Desktop {
             }
             "summary_status" => self.draft_status(data, &target, Draft::Summary),
             "title_status" => self.draft_status(data, &target, Draft::Title),
+            "summarize" if node["previewPending"] == true => bail!("busy"),
             "summarize" | "suggest_title" => {
                 let kind = if operation == "summarize" {
                     Draft::Summary
@@ -433,8 +436,17 @@ mod tests {
             signature: None,
         };
         let mut desktop = Desktop::default();
-        let panel = panel();
+        let mut panel = panel();
         let mut args = json!({"current_thread_id":ROOT,"target_id":CHILD,"action":"archive"});
+        panel["index"]["nodes"][1]["previewPending"] = json!(true);
+        assert_eq!(
+            desktop
+                .execute("summarize", &args, &panel, &service)
+                .unwrap_err()
+                .to_string(),
+            "busy"
+        );
+        assert!(desktop.job.is_none());
         let preview = desktop.execute("prepare", &args, &panel, &service).unwrap();
         args["ticket"] = preview["ticket"].clone();
         // A mismatched attempt consumes the ticket even when the caller tries the original action next.
@@ -483,6 +495,11 @@ mod tests {
         assert!(nodes[0]["summary"].is_null());
         assert_eq!(nodes[1]["summaryStale"], false);
         nodes[1]["latestMessages"] = json!({"user":"a follow-up"});
+        nodes[1]["previewPending"] = json!(true);
+        desktop.decorate(&mut panel, data);
+        assert_eq!(panel["index"]["nodes"][1]["summaryStale"], false);
+        assert_eq!(panel["index"]["nodes"][1]["summary"], record["text"]);
+        panel["index"]["nodes"][1]["previewPending"] = json!(false);
         desktop.decorate(&mut panel, data);
         assert_eq!(panel["index"]["nodes"][1]["summaryStale"], true);
         remove_cached(&path(data, CHILD)).unwrap();

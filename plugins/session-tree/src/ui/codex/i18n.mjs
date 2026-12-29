@@ -94,6 +94,10 @@ export function createI18n(requested) {
   if (!Object.hasOwn(UI_ROWS, match)) match = 'en';
   const values = UI_ROWS[match].split('|');
   const words = Object.fromEntries(UI_KEYS.map((key, i) => [key, values[i]]));
+  [words.loadingTree, words.loadingPreviews, words.openError] = {
+    pl: ['Wczytuję drzewo rozmów…', 'Wczytuję podglądy', 'Nie udało się otworzyć rozmowy. Spróbuj ponownie.'],
+    en: ['Loading conversation tree…', 'Loading previews', 'Could not open the conversation. Try again.'],
+  }[match] ?? [words.loading, words.loading, words.error];
   const number = new Intl.NumberFormat(tag), percent = new Intl.NumberFormat(tag, { style: 'percent', maximumFractionDigits: 0 });
   const t = key => words[key] || key;
   t.locale = match;

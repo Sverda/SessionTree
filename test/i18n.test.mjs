@@ -4,7 +4,7 @@ import { createI18n, supportedUiLocales } from '../plugins/session-tree/src/ui/c
 import { messagePreviewLines } from '../plugins/session-tree/src/ui/codex/conversation-view.mjs';
 
 test('UI copy covers each bundled locale, with regional/script matching and safe fallback', () => {
-  const keys = 'title search chats fit locate current selected archived user refresh zoom expand collapse choose none loading error'.split(' ');
+  const keys = 'title search chats fit locate current selected archived user refresh zoom expand collapse choose none loading loadingTree loadingPreviews openError error'.split(' ');
   for (const locale of supportedUiLocales) {
     const ui = createI18n(locale);
     for (const key of keys) assert.ok(ui.t(key) && ui.t(key) !== key, locale + ': ' + key);
@@ -13,6 +13,9 @@ test('UI copy covers each bundled locale, with regional/script matching and safe
     ['zh-HK', 'zh-Hant'], ['zh-Hans-TW', 'zh-Hans'], ['pt-PT', 'pt-PT'], ['sr-Latn-RS', 'sr-Latn'], ['no-NO', 'nb'],
     ['xx-ZZ', 'en'], ['not_a_locale!', 'en']]) assert.equal(createI18n(requested).locale, expected);
   assert.equal(createI18n('ar-SA').dir, 'rtl');
+  assert.equal(createI18n('pl-PL').t('loadingPreviews'), 'Wczytuję podglądy');
+  assert.equal(createI18n('en-US').t('loadingTree'), 'Loading conversation tree…');
+  assert.equal(createI18n('de-DE').t('loadingTree'), createI18n('de-DE').t('loading'));
 });
 
 test('localized labels preserve user-authored titles and message text', () => {

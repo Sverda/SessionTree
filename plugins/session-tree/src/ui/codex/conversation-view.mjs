@@ -6,6 +6,17 @@ export function conversationIndex(index) {
   return { ...index, nodes, issues: index.issues.filter(issue => !issue.id || visible.has(issue.id)) };
 }
 
+/** Count the whole family, regardless of search or collapsed branches. */
+export function panelProgress(panel) {
+  let count = 0, pending = 0;
+  for (const node of panel.index.nodes) {
+    if (node.missing || node.subagent) continue;
+    count++;
+    if (node.previewPending) pending++;
+  }
+  return { count, pending: panel.mode === 'choose' ? 0 : pending };
+}
+
 export function messagePreviewLines(node, t) {
   return ['user', 'assistant'].map(role => {
     const stored = node.latestMessages?.[role];
