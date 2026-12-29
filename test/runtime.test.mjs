@@ -19,6 +19,9 @@ test('an existing MCP connection still serves its UI after the old package direc
   await cp(fileURLToPath(new URL('../plugins/session-tree/', import.meta.url)), packageRoot, { recursive: true });
   const child = spawn(process.execPath, [join(packageRoot, 'src/ui/codex/mcp.mjs'), '--codex-home', home, '--data-dir', dataDir],
     { windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  // A pipe chunk can end in the middle of a multi-byte UI character.
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
   const closed = once(child, 'close');
   t.after(async () => { if (child.exitCode === null) child.kill(); await closed; });
   let buffer = '', stderr = '', nextId = 1;

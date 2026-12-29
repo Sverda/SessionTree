@@ -15,6 +15,9 @@ async function exchange(t, calls, { home, dataDir, cwd, locale } = {}) {
   if (dataDir) args.push('--data-dir', dataDir);
   const native = process.env.SESSION_TREE_TEST_BACKEND;
   const child = spawn(native || process.execPath, native ? args.slice(1) : args, { cwd, windowsHide: true, stdio: ['pipe', 'pipe', 'pipe'] });
+  // A pipe chunk can end in the middle of a multi-byte UI character.
+  child.stdout.setEncoding('utf8');
+  child.stderr.setEncoding('utf8');
   const closed = once(child, 'close');
   t.after(async () => { if (child.exitCode === null) child.kill(); await closed; });
   let stdout = '', stderr = '';
