@@ -312,7 +312,7 @@ fn read_state(path: Option<&Path>) -> Result<Vec<Value>> {
 
 impl CodexAdapter {
     pub fn home(&self) -> &Path {
-        &self.home_alias
+        &self.home
     }
 
     /// Resolve a session by index identity, never by a path supplied by the UI.
