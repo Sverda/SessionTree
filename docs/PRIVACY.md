@@ -12,6 +12,8 @@ The plugin stores an index containing this metadata and excerpts in its own data
 
 Browsing leaves conversations unchanged. The panel can ask Codex to move a thread to a section or to archive, restore or permanently delete a thread. Archive, restore and delete require confirmation. Codex can also affect spawned agent threads. Subagent conversations are hidden from the normal graph, but their metadata can be present in the local index and can be requested through the advanced search tool.
 
+While a tree is visible, the panel reads the latest turn status and timestamps for its local conversations. It also checks the session file modification time for long-running turns. These checks do not request model generation or store a separate activity log.
+
 The group editor lists local root titles and projects. Group names and root conversation IDs are stored locally in `groups.json` in the plugin data directory. Removing a group leaves all conversations in place.
 
 ## Optional summaries and title suggestions

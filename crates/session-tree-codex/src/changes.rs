@@ -8,6 +8,32 @@ use std::{
     time::Duration,
 };
 
+pub(super) fn latest_database(home: &Path, prefix: &str) -> Result<Option<PathBuf>> {
+    Ok(fs::read_dir(home)?
+        .filter_map(Result::ok)
+        .filter_map(|entry| {
+            let name = entry.file_name().to_str()?.to_owned();
+            Some((
+                name.strip_prefix(prefix)?
+                    .strip_suffix(".sqlite")?
+                    .parse::<u64>()
+                    .ok()?,
+                entry.path(),
+            ))
+        })
+        .max_by_key(|entry| entry.0)
+        .map(|entry| entry.1))
+}
+
+pub(super) fn read_only(path: &Path) -> Result<Connection> {
+    let db = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
+    )?;
+    db.busy_timeout(Duration::from_millis(200))?;
+    Ok(db)
+}
+
 pub fn path_key(path: &Path) -> String {
     let value = path.to_string_lossy();
     if cfg!(windows) {
@@ -47,29 +73,12 @@ impl ChangeTracker {
         }
     }
     fn open_database(&mut self, reopen: bool) -> Result<()> {
-        let latest = fs::read_dir(&self.home)?
-            .filter_map(Result::ok)
-            .filter_map(|entry| {
-                let name = entry.file_name().to_str()?.to_owned();
-                Some((
-                    name.strip_prefix("state_")?
-                        .strip_suffix(".sqlite")?
-                        .parse::<u64>()
-                        .ok()?,
-                    entry.path(),
-                ))
-            })
-            .max_by_key(|entry| entry.0)
-            .map(|entry| entry.1);
+        let latest = latest_database(&self.home, "state_")?;
         if !reopen && latest.as_ref() == self.db.as_ref().map(|entry| &entry.0) {
             return Ok(());
         }
         self.db = if let Some(path) = latest {
-            let connection = Connection::open_with_flags(
-                &path,
-                OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-            )?;
-            connection.busy_timeout(Duration::from_millis(200))?;
+            let connection = read_only(&path)?;
             let version = connection.query_row("PRAGMA data_version", [], |row| row.get(0))?;
             Some((path, connection, version))
         } else {

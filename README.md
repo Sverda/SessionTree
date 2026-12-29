@@ -12,6 +12,10 @@ Open **New tab → More tools → Session Tree** from a conversation.
 
 The plugin maintains a separate local index. It uses the parent links recorded by Codex. Cloud-only conversations and remote workspaces are outside its scope.
 
+## Work status
+
+A green **Working** badge marks an in-progress Codex turn. The panel checks the latest local turn status every four seconds while visible. Completed, interrupted and failed turns have no badge. An open turn with no recent start or session file activity for 15 minutes shows **No signal**. This can happen when Codex is waiting for input or a session ended unexpectedly. A question mark beside the tree controls indicates that status data is unavailable.
+
 ## Tree groups
 
 Choose **Group trees** above the map or list, enter a name and select another tree by its root title or project. The current tree stays selected. Open a conversation in any member tree to see all of them under the group name. Search, zoom and fold branches as usual. Select the group name to add or remove trees, rename the group or choose **Ungroup trees**. Each tree belongs to at most one group. Groups are local to SessionTree and preserve Codex parent links and sidebar sections.

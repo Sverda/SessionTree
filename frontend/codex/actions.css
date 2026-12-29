@@ -63,7 +63,7 @@
 .grouped .group-button { font-weight:600; color:var(--ink); font-size:13px; }
 .group-button small { font-size:11px; color:var(--muted); background:var(--hover); border-radius:7px; padding:1px 5px; }
 .group-button:hover, .desktop-dialog .suggestion:hover, .tree-choices label:hover { background:var(--hover); color:var(--ink); }
-.group-button + .caption { margin-inline-end:auto; }
+.group-button ~ .caption { margin-inline-end:auto; }
 .grouped .sidebar .graph-card[aria-level="1"]:not(:first-child) { margin-top:14px; }
 .grouped .sidebar .graph-card[aria-level="1"]:not(:first-child)::after {
   content:""; position:absolute; inset-inline:10px; top:-7px; border-top:1px solid var(--line);
@@ -96,3 +96,16 @@
   .group-footer .dialog-buttons { gap:3px; }
   .group-footer .dialog-buttons button { padding:8px 10px; }
 }
+
+.work-state {
+  display:inline-flex; align-items:center; flex-shrink:0; gap:5px; font-size:11px;
+  color:var(--active); pointer-events:auto; white-space:nowrap; cursor:help;
+}
+.work-state::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
+.work-state.uncertain, .work-unavailable { color:var(--muted); }
+.work-state.uncertain::before { box-sizing:border-box; background:none; border:1px solid currentColor; }
+.work-unavailable { display:flex; cursor:help; }
+@media (prefers-reduced-motion:no-preference) {
+  .work-state.working::before { animation:work-pulse 1.8s ease-in-out infinite; }
+}
+@keyframes work-pulse { 50% { opacity:.45; } }

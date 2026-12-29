@@ -53,7 +53,9 @@ export interface HostContext {
 }
 
 export interface LoadOptions { refresh?: boolean; background?: boolean; context?: boolean; opening?: boolean }
+export type Activity = Record<string, 'working' | 'uncertain'>;
 export interface DesktopResult extends Partial<GroupOptions> {
+  activity?: Activity | null;
   title?: string;
   running?: boolean;
   summary?: string;

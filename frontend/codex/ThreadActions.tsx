@@ -1,14 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, MouseEvent } from 'react';
-import { Archive, ArchiveRestore, Check, ChevronRight, Ellipsis, FolderInput, FolderTree, LoaderCircle, Pencil, Pin, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
-import type { DesktopRequest, DesktopResult, GroupOptions, Lang, Panel, SessionNode } from './types';
+import { Archive, ArchiveRestore, Check, ChevronRight, CircleHelp, Ellipsis, FolderInput, FolderTree, LoaderCircle, Pencil, Pin, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
+import type { Activity, DesktopRequest, DesktopResult, GroupOptions, Lang, Panel, SessionNode } from './types';
 import { GroupEditor, TitleEditor } from './Editors';
 import './actions.css';
 
 type Action = keyof ReturnType<typeof confirmations>;
 type Popup = { node: SessionNode; view: 'menu' | 'summary' | 'sections' | 'rename' | 'groups' | Action; x?: number; y?: number; result?: DesktopResult; error?: string };
 type Controls = {
-  t: Lang; busy?: string;
+  t: Lang; busy?: string; activity?: Activity | null;
   show(popup: Popup): void;
   openSummary(node: SessionNode): void;
 };
@@ -77,6 +77,8 @@ export function ThreadButtons({node}: {node: SessionNode}) {
   if (!controls) return null;
   const { t, busy, show, openSummary } = controls;
   const loading = busy === node.nativeId;
+  const state = controls.activity?.[node.nativeId!];
+  const working = state === 'working';
   const label = loading ? t('Podsumowuję…','Summarizing…') : node.summary
     ? node.summaryStale ? t('Nowe wiadomości','New messages') : t('Podsumowanie','Summary')
     : t('Podsumuj','Summarize');
@@ -87,6 +89,11 @@ export function ThreadButtons({node}: {node: SessionNode}) {
       aria-label={label + ' · ' + node.title} onClick={() => openSummary(node)}>
       {loading ? <LoaderCircle size={13} className="spin"/> : <Sparkles size={13}/>}<span>{label}</span>
     </button>
+    {state && <span className={'work-state ' + state} role="status"
+      title={working ? t('Codex pracuje w tym wątku', 'Codex is working in this thread')
+        : t('Otwarte zadanie bez oznak aktywności od 15 min. Stan niepewny.', 'Open turn with no activity for 15 minutes. Status uncertain.')}>
+      {working ? t('Pracuje', 'Working') : t('Brak sygnału', 'No signal')}
+    </span>}
     <button aria-haspopup="dialog" title={more} aria-label={more + ' · ' + node.title}
       onClick={event => {
         const rect=event.currentTarget.getBoundingClientRect();
@@ -101,12 +108,55 @@ export function GroupButton({ panel }: { panel: Panel }) {
   if (!controls || !node || node.missing || !panel.index.rootId) return null;
   const { t, show } = controls;
   const label = panel.group ? t('Edytuj grupę', 'Edit group') : t('Grupuj drzewa', 'Group trees');
-  return <button className="group-button" aria-haspopup="dialog" title={label}
+  const unavailable = t('Status pracy jest niedostępny.', 'Work status is unavailable.');
+  return <><button className="group-button" aria-haspopup="dialog" title={label}
     aria-label={panel.group ? label + ' · ' + panel.group.name : label}
     onClick={() => show({ node, view: 'groups' })}>
     <FolderTree size={15}/><span dir="auto">{panel.group?.name ?? label}</span>
     {panel.group && <small>{panel.group.roots.length}</small>}
-  </button>;
+  </button>
+  {controls.activity === null && <span className="work-unavailable" role="img" aria-label={unavailable} title={unavailable}><CircleHelp size={13}/></span>}
+  </>;
+}
+
+function useActivity(current: string | null, request: DesktopRequest) {
+  const [activity, setActivity] = useState<Activity | null>();
+  useEffect(() => {
+    if (!current) return;
+    let visible = false, disposed = false, pending = false;
+    let timer: number;
+    const poll = async () => {
+      clearTimeout(timer);
+      if (disposed || document.hidden || !visible || pending) return;
+      pending = true;
+      let next: Activity | null = null;
+      try {
+        const response = await request('activity', { current_thread_id: current, target_id: current });
+        next = response.activity ?? null;
+      } catch {
+        // A missing history database must not disable browsing or editing.
+      } finally {
+        pending = false;
+        if (!disposed) {
+          setActivity(old => JSON.stringify(old) === JSON.stringify(next) ? old : next);
+          timer = window.setTimeout(poll, next ? 4000 : 15000);
+        }
+      }
+    };
+    const observer = new IntersectionObserver(entries => {
+      visible = entries.some(entry => entry.isIntersecting);
+      void poll();
+    });
+    observer.observe(document.documentElement);
+    document.addEventListener('visibilitychange', poll);
+    return () => {
+      disposed = true;
+      clearTimeout(timer);
+      observer.disconnect();
+      document.removeEventListener('visibilitychange', poll);
+    };
+  }, [current, request]);
+  return activity;
 }
 
 export function ThreadActions({ panel, locale, request, refresh, setNotice, children }: {
@@ -119,6 +169,7 @@ export function ThreadActions({ panel, locale, request, refresh, setNotice, chil
   const [saving, setSaving] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const current = panel.nativeId;
+  const activity = useActivity(current, request);
   const invoke = useCallback((operation: string, target: string, extra = {}) =>
     request(operation, {current_thread_id: current, target_id: target, ...extra}), [current,request]);
 
@@ -256,7 +307,7 @@ export function ThreadActions({ panel, locale, request, refresh, setNotice, chil
   const close = () => { if (!saving) setPopup(undefined); };
   const editor = { t, saving, cancel: close, save: saveEdit, error: popup?.error };
   const locked = !!node && node.nativeId === busy;
-  return <Context.Provider value={{ t, busy, show, openSummary }}>
+  return <Context.Provider value={{ t, busy, activity, show, openSummary }}>
     {children}
     {popup && node && <dialog key={view} ref={dialog} className={'desktop-dialog ' + (view === 'menu' ? 'context-list' : 'detail') + (view === 'groups' ? ' group-dialog' : '')}
       aria-labelledby="dialog-heading" onCancel={e=>{e.preventDefault();close();}}

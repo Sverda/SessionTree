@@ -1,11 +1,12 @@
 //! Codex storage adapter: local files, SQLite metadata, bounded excerpts and change detection.
+mod activity;
 mod changes;
 pub mod preview;
 use anyhow::{Result, bail};
 use changes::{ChangeTracker, Changes, path_key};
 use chrono::{DateTime, SecondsFormat, Utc};
 use preview::{PreviewState, Previews};
-use rusqlite::{Connection, OpenFlags, types::ValueRef};
+use rusqlite::types::ValueRef;
 use serde_json::{Map, Value, json};
 use session_tree_core::Node;
 use std::{
@@ -266,11 +267,7 @@ fn read_state(path: Option<&Path>) -> Result<Vec<Value>> {
     let Some(path) = path else {
         return Ok(vec![]);
     };
-    let db = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY | OpenFlags::SQLITE_OPEN_NO_MUTEX,
-    )?;
-    db.busy_timeout(std::time::Duration::from_millis(200))?;
+    let db = changes::read_only(path)?;
     let columns = db
         .prepare("PRAGMA table_info(threads)")?
         .query_map([], |row| row.get::<_, String>(1))?
@@ -792,7 +789,7 @@ mod tests {
             fs::write(path,json!({"type":"session_meta","payload":{"id":id}}).to_string()+"\n"+
                 &json!({"type":"event_msg","payload":{"type":"user_message","message":"initial"}}).to_string()+"\n").unwrap();
         }
-        let db = Connection::open(root.path().join("state_5.sqlite")).unwrap();
+        let db = rusqlite::Connection::open(root.path().join("state_5.sqlite")).unwrap();
         db.execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE threads(id TEXT, rollout_path TEXT, title TEXT, archived INTEGER);").unwrap();
         for (id, path) in ids.iter().zip(&paths) {
             db.execute(

@@ -15,6 +15,7 @@ export const desktopTools = [
   action('summarize', 'Generate a local thread summary using ChatGPT', { polish: { type: 'boolean' } }, { openWorldHint: true }),
   action('summary_status', 'Check the summary job', {}, { readOnlyHint: true }),
   action('clear_summary', 'Remove only the local summary'),
+  action('activity', 'Check the latest turn status in the visible trees', {}, { readOnlyHint: true }),
   action('suggest_title', 'Suggest a thread title using ChatGPT', { polish: { type: 'boolean' } }, { openWorldHint: true }),
   action('title_status', 'Check the title suggestion', {}, { readOnlyHint: true }),
   action('rename', 'Save the accepted Codex thread title', { title: { type: 'string', minLength: 1, maxLength: 160 } }),

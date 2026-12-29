@@ -366,6 +366,43 @@
       }
     },
     {
+      "name": "session_tree_activity",
+      "title": "Check the latest turn status in the visible trees",
+      "description": "Check the latest turn status in the visible trees. Only for the SessionTree panel.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "current_thread_id": {
+            "type": "string",
+            "maxLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          },
+          "target_id": {
+            "type": "string",
+            "maxLength": 36,
+            "pattern": "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$"
+          }
+        },
+        "required": [
+          "current_thread_id",
+          "target_id"
+        ],
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "destructiveHint": false,
+        "openWorldHint": false
+      },
+      "_meta": {
+        "ui": {
+          "visibility": [
+            "app"
+          ]
+        }
+      }
+    },
+    {
       "name": "session_tree_suggest_title",
       "title": "Suggest a thread title using ChatGPT",
       "description": "Suggest a thread title using ChatGPT. Only for the SessionTree panel.",

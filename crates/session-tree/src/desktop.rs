@@ -244,6 +244,15 @@ impl Desktop {
         let data = service.path.parent().context("storage")?;
         let home = service.adapter.home();
         match operation {
+            "activity" => {
+                let ids = panel["index"]["nodes"]
+                    .as_array()
+                    .context("scope")?
+                    .iter()
+                    .filter(|node| node["archived"] != true)
+                    .filter_map(visible_id);
+                Ok(json!({"activity":service.adapter.activity(ids).unwrap_or(Value::Null)}))
+            }
             "summary_status" => self.draft_status(data, &target, Draft::Summary),
             "title_status" => self.draft_status(data, &target, Draft::Title),
             "summarize" | "suggest_title" => {
