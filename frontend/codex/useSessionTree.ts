@@ -65,7 +65,8 @@ export function useSessionTree() {
         if (stopped || ticket !== epoch) return;
         lastCheckedAt = Date.now(); needsOpenCheck = false; contextDirty = false;
         applyContext();
-        if (previous?.nativeId !== next.nativeId || previous?.index.rootId !== next.index.rootId) setFamilyEpoch(value => value + 1);
+        if (previous?.nativeId !== next.nativeId || previous?.index.rootId !== next.index.rootId ||
+          previous?.group?.roots.join() !== next.group?.roots.join()) setFamilyEpoch(value => value + 1);
         lastPanel = next; setPanel(next); setTransitioning(false);
         setStatus({ key: '', error: false, detail: '' });
         delay = next === previous ? Math.min(30000, delay * 1.5) : 12000;

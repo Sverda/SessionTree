@@ -162,14 +162,14 @@ async function main() {
     assert.ok(replies[2].result.contents[0].text.includes('id="root"'));
     assert.ok(replies[2].result.contents[0].text.includes('#101112'));
     const tools = replies[1].result.tools;
-    for (const action of ['summarize', 'summary_status', 'clear_summary', 'sections', 'move', 'prepare', 'archive', 'restore', 'delete']) {
+    for (const action of ['summarize', 'summary_status', 'clear_summary', 'suggest_title', 'title_status', 'rename', 'group_options', 'save_group', 'sections', 'move', 'prepare', 'archive', 'restore', 'delete']) {
       const tool = tools.find(item => item.name === 'session_tree_' + action);
       assert.deepEqual(tool?._meta?.ui?.visibility, ['app']);
       assert.ok(tool.inputSchema.required.includes('target_id'));
     }
     assert.ok(tools.find(tool => tool.name === 'session_tree_delete').annotations.destructiveHint);
     assert.ok(replies[2].result.contents[0].text.includes('Podsumuj'));
-    checks.push('Summaries and sidebar actions are panel-only. Permanent deletion carries the destructive hint.');
+    checks.push('Summaries, title suggestions, renames, groups and sidebar actions are panel-only. Permanent deletion carries the destructive hint.');
     const tree = replies[3].result._meta.sessionTreePanel.index;
     assert.equal(tree.currentId, 'codex:' + ids.at(-1));
     assert.equal(tree.nodes.length, ids.length);

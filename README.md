@@ -12,13 +12,19 @@ Open **New tab → More tools → Session Tree** from a conversation.
 
 The plugin maintains a separate local index. It uses the parent links recorded by Codex. Cloud-only conversations and remote workspaces are outside its scope.
 
+## Tree groups
+
+Choose **Group trees** above the map or list, enter a name and select another tree by its root title or project. The current tree stays selected. Open a conversation in any member tree to see all of them under the group name. Search, zoom and fold branches as usual. Select the group name to add or remove trees, rename the group or choose **Ungroup trees**. Each tree belongs to at most one group. Groups are local to SessionTree and preserve Codex parent links and sidebar sections.
+
 ## Summaries and thread actions
+
+Choose **… → Rename thread** to request a title suggestion immediately. This uses your ChatGPT plan allowance. You can edit the proposal or enter a title while waiting. A late response leaves your text intact. Only **Save** changes the title in Codex. Cancel discards the proposal. Manual renaming also works if a suggestion fails.
 
 Choose **Summarize** on a card to generate a short summary using the ChatGPT account signed into Codex. Each generation or manual refresh uses your plan allowance. The panel saves the result locally, includes it in search, and flags changes in recent message previews. Open the saved summary to read the full text, regenerate it or remove only that summary. Opening the tree never requests generation.
 
 Right-click a conversation or select **…** to move it to a sidebar section, including **Pinned**, or to remove it from its section. The menu also offers archive, restore and permanent deletion. Review the conversation name before confirming. Codex may also archive or delete spawned agent threads. A running conversation may need to finish before Codex can change it. Other open clients may require a refresh.
 
-These actions use the installed Codex app-server protocol, including experimental features. They require a compatible recent Windows desktop runtime. If the runtime is outside the desktop installation, set the plugin process environment variable `SESSION_TREE_CODEX_BIN` to an absolute path to the trusted Codex executable. Summary generation requires an isolated ephemeral session and a ChatGPT login. It does not fall back to API-key billing.
+These actions use the installed Codex app-server protocol, including experimental features. They require a compatible recent Windows desktop runtime. If the runtime is outside the desktop installation, set the plugin process environment variable `SESSION_TREE_CODEX_BIN` to an absolute path to the trusted Codex executable. Generating summaries and title suggestions requires an isolated ephemeral session and a ChatGPT login. It does not fall back to API-key billing.
 
 ## Install on Windows
 

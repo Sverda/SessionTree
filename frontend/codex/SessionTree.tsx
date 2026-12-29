@@ -7,7 +7,7 @@ import { panelChoices, panelNodeUrl } from '../../plugins/session-tree/src/ui/co
 import { messagePreviewLines } from '../../plugins/session-tree/src/ui/codex/conversation-view.mjs';
 import { createI18n } from '../../plugins/session-tree/src/ui/codex/i18n.mjs';
 import icon from '../../plugins/session-tree/assets/session-tree.svg?raw';
-import { ThreadActions, ThreadButtons, useThreadMenu } from './ThreadActions';
+import { GroupButton, ThreadActions, ThreadButtons, useThreadMenu } from './ThreadActions';
 import { useSessionTree } from './useSessionTree';
 import type { Geometry, Panel, PositionedNode, SessionNode, View } from './types';
 
@@ -100,7 +100,7 @@ const Graph = memo(function Graph({ geometry, ancestors, panel, ui, query, cente
     const el = viewport.current, graph = geometryRef.current;
     if (!el || !el.clientHeight || !el.clientWidth) return;
     // Keep the current chat readable even when its entire family would be tiny.
-    if (el.clientWidth >= 920 && Math.min(el.clientWidth / graph.width, el.clientHeight / graph.height) >= .7) fit(graph);
+    if (panel.group || (el.clientWidth >= 920 && Math.min(el.clientWidth / graph.width, el.clientHeight / graph.height) >= .7)) fit(graph);
     else locate();
   }
   function zoom(factor: number, x?: number, y?: number) {
@@ -171,7 +171,7 @@ const Graph = memo(function Graph({ geometry, ancestors, panel, ui, query, cente
     if (event.key.startsWith('Arrow')) setView(old => ({ ...old, x: old.x + (event.key === 'ArrowLeft' ? 40 : event.key === 'ArrowRight' ? -40 : 0), y: old.y + (event.key === 'ArrowUp' ? 40 : event.key === 'ArrowDown' ? -40 : 0) }));
   }
   return <>
-    <div className="graph-toolbar">{toolbar}{!compact && <div className="graph-actions">
+    <div className="graph-toolbar"><GroupButton panel={panel}/>{toolbar}{!compact && <div className="graph-actions">
       <button id="zoom-out" title={ui.t('zoom') + ' −'} aria-label={ui.t('zoom') + ' −'} onClick={() => zoom(1 / 1.2)}><Minus size={17}/></button>
       <span id="zoom-value" dir="ltr">{ui.percent(view.scale)}</span>
       <button id="zoom-in" title={ui.t('zoom') + ' +'} aria-label={ui.t('zoom') + ' +'} onClick={() => zoom(1.2)}><Plus size={17}/></button>
@@ -256,7 +256,7 @@ export function SessionTreeApp() {
             <Heading node={node} mode="choose" ui={ui}/><Previews node={node} ui={ui}/>
           </button>)}</div>
       </section>}
-      {panel && tree && geometry && <section id="family" aria-label={ui.t('title')} hidden={state.transitioning}>
+      {panel && tree && geometry && <section id="family" className={panel.group ? 'grouped' : undefined} aria-label={panel.group?.name ?? ui.t('title')} hidden={state.transitioning}>
         <ThreadActions key={state.familyEpoch} panel={panel} locale={ui.locale} request={state.desktop} refresh={state.refresh} setNotice={setNotice}>
           <Graph geometry={geometry} ancestors={tree.currentPath} panel={panel} ui={ui} query={deferredQuery} centerRequest={centerRequest} open={state.open} toggle={toggle} onLocate={locate}
             toolbar={toolbar}/>

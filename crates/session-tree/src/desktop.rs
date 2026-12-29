@@ -5,9 +5,21 @@ use std::time::{Duration, Instant};
 mod client;
 use client::Client;
 
+#[derive(Clone, Copy, PartialEq)]
+enum Draft {
+    Summary,
+    Title,
+}
+
+struct Job {
+    id: String,
+    kind: Draft,
+    task: JoinHandle<Result<String>>,
+}
+
 #[derive(Default)]
 pub(super) struct Desktop {
-    job: Option<(String, JoinHandle<Result<()>>)>,
+    job: Option<Job>,
     pending: Option<Confirmation>,
 }
 struct Confirmation {
@@ -77,9 +89,9 @@ fn visible_id(node: &Value) -> Option<&str> {
 
 impl Desktop {
     fn running(&self, id: &str) -> bool {
-        self.job
-            .as_ref()
-            .is_some_and(|(target, job)| target == id && !job.is_finished())
+        self.job.as_ref().is_some_and(|job| {
+            job.kind == Draft::Summary && job.id == id && !job.task.is_finished()
+        })
     }
 
     pub fn decorate(&self, panel: &mut Value, data: &Path) {
@@ -104,18 +116,26 @@ impl Desktop {
         }
     }
 
-    fn start_summary(
+    fn start_draft(
         &mut self,
         service: &Service,
         data: &Path,
         node: &Value,
         target: String,
         polish: bool,
+        kind: Draft,
     ) -> Result<Value> {
-        if self.job.as_ref().is_some_and(|(_, job)| !job.is_finished()) {
+        if let Some(job) = &self.job
+            && !job.task.is_finished()
+        {
+            if kind == Draft::Title && job.kind == kind && job.id == target {
+                return Ok(json!({"running":true}));
+            }
             bail!("busy")
         }
-        let guard = lock_thread(data, &target)?;
+        let guard = (kind == Draft::Summary)
+            .then(|| lock_thread(data, &target))
+            .transpose()?;
         let source = service.adapter.summary_source(&target)?;
         let home = service.adapter.home().to_owned();
         let file = path(data, &target);
@@ -126,24 +146,44 @@ impl Desktop {
             let _guard = guard;
             let messages = session_tree_codex::summary_messages(&source, &id).context("no_text")?;
             let mut client = Client::start(&home, 110)?;
-            let text = client.summarize(json!({"title":title,"messages":messages}), polish)?;
-            write_json(
-                &file,
-                &json!({"id":id,"text":text,"fingerprint":fingerprint}),
-            )
-            .context("storage")?;
-            Ok(())
+            let text = client.generate(json!({"title":title,"messages":messages}), polish, kind)?;
+            if kind == Draft::Summary {
+                write_json(
+                    &file,
+                    &json!({"id":id,"text":text,"fingerprint":fingerprint}),
+                )
+                .context("storage")?;
+            }
+            Ok(text)
         });
-        self.job = Some((target, task));
+        self.job = Some(Job {
+            id: target,
+            kind,
+            task,
+        });
         Ok(json!({"running":true}))
     }
 
-    fn summary_status(&mut self, data: &Path, target: &str) -> Result<Value> {
-        if self.running(target) {
-            return Ok(json!({"running":true}));
+    fn draft_status(&mut self, data: &Path, target: &str, kind: Draft) -> Result<Value> {
+        if self
+            .job
+            .as_ref()
+            .is_some_and(|job| job.id == target && job.kind == kind)
+        {
+            if self.job.as_ref().is_some_and(|job| !job.task.is_finished()) {
+                return Ok(json!({"running":true}));
+            }
+            let job = self.job.take().context("generation")?;
+            let text = job
+                .task
+                .join()
+                .map_err(|_| anyhow::anyhow!("generation"))??;
+            if kind == Draft::Title {
+                return Ok(json!({"running":false, "title":text}));
+            }
         }
-        if let Some((_, job)) = self.job.take_if(|(id, _)| id.as_str() == target) {
-            job.join().map_err(|_| anyhow::anyhow!("generation"))??;
+        if kind == Draft::Title {
+            bail!("generation")
         }
         let record = saved(data, target).context("generation")?;
         Ok(json!({"running":false,"summary":record["text"]}))
@@ -204,8 +244,28 @@ impl Desktop {
         let data = service.path.parent().context("storage")?;
         let home = service.adapter.home();
         match operation {
-            "summary_status" => self.summary_status(data, &target),
-            "summarize" => self.start_summary(service, data, node, target, args["polish"] == true),
+            "summary_status" => self.draft_status(data, &target, Draft::Summary),
+            "title_status" => self.draft_status(data, &target, Draft::Title),
+            "summarize" | "suggest_title" => {
+                let kind = if operation == "summarize" {
+                    Draft::Summary
+                } else {
+                    Draft::Title
+                };
+                self.start_draft(service, data, node, target, args["polish"] == true, kind)
+            }
+            "group_options" | "save_group" => {
+                groups::manage(service, panel, args, operation == "save_group")
+            }
+            "rename" => {
+                let title = args["title"].as_str().context("scope")?.trim();
+                if title.is_empty() || title.chars().any(char::is_control) {
+                    bail!("scope")
+                }
+                let (mut client, _) = Client::for_thread(home, &target)?;
+                client.rename(&target, title)?;
+                Ok(json!({}))
+            }
             _ if self.running(&target) => bail!("busy"),
             "clear_summary" => {
                 let _guard = lock_thread(data, &target)?;
@@ -233,9 +293,11 @@ impl Desktop {
                 client.call(method, json!({"threadId":target}))?;
                 if action == "delete" {
                     // The host can close the panel before the UI requests another scan.
-                    let index = service
-                        .lock_index()
-                        .and_then(|_guard| remove_cached(&service.path));
+                    let index = service.lock_index().and_then(|_guard| {
+                        let invalidated = remove_cached(&service.path);
+                        groups::forget(data, &target)?;
+                        invalidated
+                    });
                     let summary = remove_cached(&path(data, &target));
                     if index.is_err() || summary.is_err() {
                         return Ok(json!({"cleanupFailed":true}));
@@ -262,9 +324,11 @@ impl Server {
         let data = self
             .desktop
             .execute(operation, args, panel, &self.service)?;
-        if confirmed_method(operation).is_some() {
-            self.cached_panel = None;
+        if operation == "rename" || confirmed_method(operation).is_some() {
             self.service.reset();
+            self.cached_panel = None;
+        } else if operation == "save_group" {
+            self.cached_panel = None;
         }
         let mut result = text_result(json!({"ok":true}), "SessionTree");
         result["_meta"] = json!({"desktop":data});
@@ -283,6 +347,29 @@ mod tests {
             "mode":"current", "nativeId":ROOT,
             "index":{"nodes":[{"id":key(ROOT),"nativeId":ROOT},{"id":key(CHILD),"nativeId":CHILD}]}
         })
+    }
+
+    #[test]
+    fn title_draft_stays_in_memory_and_is_bound_to_the_requested_thread() {
+        let dir = tempfile::tempdir().unwrap();
+        let data = dir.path();
+        let mut desktop = Desktop {
+            job: Some(Job {
+                id: CHILD.into(),
+                kind: Draft::Title,
+                task: std::thread::spawn(|| Ok("A better title".into())),
+            }),
+            ..Default::default()
+        };
+        assert!(desktop.draft_status(data, ROOT, Draft::Title).is_err());
+        assert!(desktop.draft_status(data, CHILD, Draft::Summary).is_err());
+        while !desktop.job.as_ref().unwrap().task.is_finished() {
+            std::thread::yield_now();
+        }
+        let draft = desktop.draft_status(data, CHILD, Draft::Title).unwrap();
+        assert_eq!(draft["title"], "A better title");
+        assert!(desktop.draft_status(data, CHILD, Draft::Title).is_err());
+        assert!(!path(data, CHILD).exists());
     }
 
     #[test]

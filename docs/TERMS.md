@@ -2,7 +2,7 @@
 
 Last updated: 2026-12-29
 
-SessionTree Desktop is a free community fork by Sverda of SessionTree by ether-zhang. Optional summaries use your existing ChatGPT plan allowance.
+SessionTree Desktop is a free community fork by Sverda of SessionTree by ether-zhang. Optional summaries and title suggestions use your existing ChatGPT plan allowance.
 
 ## Software license
 

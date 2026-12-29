@@ -1,12 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode, MouseEvent } from 'react';
-import { Archive, ArchiveRestore, Check, ChevronRight, Ellipsis, FolderInput, LoaderCircle, Pin, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
-import type { DesktopRequest, DesktopResult, Panel, SessionNode } from './types';
+import { Archive, ArchiveRestore, Check, ChevronRight, Ellipsis, FolderInput, FolderTree, LoaderCircle, Pencil, Pin, RefreshCw, Sparkles, Trash2, X } from 'lucide-react';
+import type { DesktopRequest, DesktopResult, GroupOptions, Lang, Panel, SessionNode } from './types';
+import { GroupEditor, TitleEditor } from './Editors';
 import './actions.css';
 
 type Action = keyof ReturnType<typeof confirmations>;
-type Popup = { node: SessionNode; view: 'menu' | 'summary' | 'sections' | Action; x?: number; y?: number; result?: DesktopResult };
-type Lang = (pl: string, en: string) => string;
+type Popup = { node: SessionNode; view: 'menu' | 'summary' | 'sections' | 'rename' | 'groups' | Action; x?: number; y?: number; result?: DesktopResult; error?: string };
 type Controls = {
   t: Lang; busy?: string;
   show(popup: Popup): void;
@@ -44,15 +44,16 @@ function confirmations(t: Lang) {
 function errorText(error: unknown, t: Lang) {
   const reason = error instanceof Error ? error.message : '';
   switch (reason) {
-    case 'login': return t('Zaloguj się do Codexa przez ChatGPT, aby utworzyć podsumowanie.', 'Sign in to Codex with ChatGPT to generate summaries.');
+    case 'login': return t('Zaloguj się do Codexa przez ChatGPT.', 'Sign in to Codex with ChatGPT.');
     case 'scope': return t('Drzewo się zmieniło. Odśwież widok.', 'The tree changed. Refresh the panel.');
-    case 'busy': return t('Poczekaj na zakończenie podsumowania.', 'Wait for the summary to finish.');
-    case 'no_text': return t('Brak dostępnych wiadomości do podsumowania.', 'No readable messages to summarize.');
+    case 'busy': return t('Poczekaj, aż Codex zakończy poprzednią operację.', 'Wait for Codex to finish the previous operation.');
+    case 'no_text': return t('Brak dostępnych wiadomości.', 'No readable messages.');
     case 'locked': return t('Rozmowa jest w użyciu. Spróbuj po zakończeniu pracy.', 'The conversation is busy. Try again when it finishes.');
     case 'confirm': return t('Potwierdzenie wygasło. Otwórz menu ponownie.', 'Confirmation expired. Reopen the menu.');
     case 'cli': case 'unsupported': return t('Potrzebna jest zgodna wersja Codexa. Sprawdź instalację.', 'This action requires a compatible Codex installation.');
-    case 'generation': return t('Codex nie wygenerował podsumowania. Sprawdź połączenie i limit.', 'No summary returned. Check your connection and usage limit.');
-    case 'storage': return t('Nie udało się zmienić lokalnego podsumowania.', 'Could not update the local summary.');
+    case 'generation': return t('Codex nie zwrócił odpowiedzi. Sprawdź połączenie i limit.', 'No response from Codex. Check your connection and usage limit.');
+    case 'storage': return t('Nie udało się odczytać lub zapisać danych lokalnych.', 'Cannot read or save local data.');
+    case 'conflict': return t('Grupa zmieniła się w innym panelu. Otwórz ją ponownie.', 'Group membership changed. Reopen the group.');
     default: return t('Nie udało się potwierdzić operacji. Odśwież drzewo, aby sprawdzić wynik.', 'Could not confirm the action. Refresh to check the result.');
   }
 }
@@ -94,6 +95,20 @@ export function ThreadButtons({node}: {node: SessionNode}) {
   </div>;
 }
 
+export function GroupButton({ panel }: { panel: Panel }) {
+  const controls = useContext(Context);
+  const node = panel.index.nodes.find(n => n.nativeId === panel.nativeId);
+  if (!controls || !node || node.missing || !panel.index.rootId) return null;
+  const { t, show } = controls;
+  const label = panel.group ? t('Edytuj grupę', 'Edit group') : t('Grupuj drzewa', 'Group trees');
+  return <button className="group-button" aria-haspopup="dialog" title={label}
+    aria-label={panel.group ? label + ' · ' + panel.group.name : label}
+    onClick={() => show({ node, view: 'groups' })}>
+    <FolderTree size={15}/><span dir="auto">{panel.group?.name ?? label}</span>
+    {panel.group && <small>{panel.group.roots.length}</small>}
+  </button>;
+}
+
 export function ThreadActions({ panel, locale, request, refresh, setNotice, children }: {
   panel: Panel; locale: string; request: DesktopRequest; refresh(): void; setNotice(text: string): void; children: ReactNode;
 }) {
@@ -107,24 +122,34 @@ export function ThreadActions({ panel, locale, request, refresh, setNotice, chil
   const invoke = useCallback((operation: string, target: string, extra = {}) =>
     request(operation, {current_thread_id: current, target_id: target, ...extra}), [current,request]);
 
+  const titleTarget = popup?.view === 'rename' && popup.result?.running ? popup.node.nativeId : undefined;
+  const onDraft = useEffectEvent((isTitle: boolean, result?: DesktopResult, error?: unknown) => {
+    const message = error ? errorText(error, t) : undefined;
+    if (isTitle) {
+      setPopup(previous => previous?.view === 'rename' ? { ...previous, result, error: message } : previous);
+    } else {
+      setBusy(undefined);
+      if (message) setNotice(message);
+      else refresh();
+    }
+  });
   useEffect(() => {
-    if (!busy) return;
+    const target = titleTarget || busy;
+    if (!target) return;
     let live = true;
-    let timer: number;
     const poll = async () => {
       try {
-        const result = await invoke('summary_status',busy);
+        const result = await invoke(titleTarget ? 'title_status' : 'summary_status', target);
         if (!live) return;
-        if (result.running) { timer=window.setTimeout(poll,1500); return; }
-        setBusy(undefined);
-        refresh();
+        if (result.running) timer = window.setTimeout(poll, 1200);
+        else onDraft(!!titleTarget, result);
       } catch (error) {
-        if (live) { setBusy(undefined); setNotice(errorText(error,t)); }
+        if (live) onDraft(!!titleTarget, undefined, error);
       }
     };
-    timer=window.setTimeout(poll,1200);
-    return () => { live=false; clearTimeout(timer); };
-  },[busy,invoke,refresh,t]);
+    let timer = window.setTimeout(poll, 850);
+    return () => { live = false; clearTimeout(timer); };
+  }, [busy, titleTarget, invoke]);
 
   useLayoutEffect(() => {
     const box=dialog.current;
@@ -150,14 +175,39 @@ export function ThreadActions({ panel, locale, request, refresh, setNotice, chil
     setPopup(next);
     if (next.view === 'menu' || next.view === 'summary') return;
     try {
-      const result = next.view==='sections' ? await invoke('sections',next.node.nativeId)
-        : await invoke('prepare',next.node.nativeId,{action:next.view});
+      const id = next.node.nativeId;
+      let result: DesktopResult;
+      switch (next.view) {
+        case 'sections': result = await invoke('sections', id); break;
+        case 'groups': result = await invoke('group_options', id); break;
+        case 'rename': result = await invoke('suggest_title', id, { polish: t === polish }); break;
+        default: result = await invoke('prepare', id, { action: next.view });
+      }
       setPopup(existing => existing===next ? {...next,result} : existing);
     } catch (error) {
-      setPopup(existing => existing===next ? undefined : existing);
-      setNotice(errorText(error,t));
+      if (next.view === 'rename') {
+        setPopup(existing => existing === next ? { ...next, error: errorText(error, t) } : existing);
+      } else {
+        setPopup(existing => existing === next ? undefined : existing);
+        setNotice(errorText(error, t));
+      }
     }
   }
+  async function saveEdit(values: Record<string, unknown>) {
+    if (!popup?.node.nativeId || saving) return;
+    setSaving(true);
+    try {
+      const rename = popup.view === 'rename';
+      await invoke(rename ? 'rename' : 'save_group', popup.node.nativeId, values);
+      setNotice(rename ? t('Zmieniono tytuł w Codexie.', 'Thread renamed in Codex.')
+        : values.name ? t('Zapisano grupę.', 'Group saved.') : t('Rozwiązano grupę.', 'Trees ungrouped.'));
+      setPopup(undefined);
+      refresh();
+    } catch (error) {
+      setPopup({ ...popup, error: errorText(error, t) });
+    } finally { setSaving(false); }
+  }
+
   async function apply(operation: Action | 'move' | 'clear_summary' | 'summarize', node: SessionNode, section?: string) {
     if (!node.nativeId || saving) return;
     setSaving(true);
@@ -194,33 +244,46 @@ export function ThreadActions({ panel, locale, request, refresh, setNotice, chil
 
   const node = popup?.node;
   const view = popup?.view;
-  const action = view === 'menu' || view === 'sections' || view === 'summary' ? undefined : view;
+  const action = view && Object.hasOwn(actions, view) ? view as Action : undefined;
   const archive = node?.archived ? 'restore' : 'archive';
   const move = t('Przenieś do sekcji', 'Move to section');
-  const title = action ? actions[action].title : view === 'menu' ? node?.title
-    : view === 'sections' ? move : t('Podsumowanie', 'Summary');
+  const rename = t('Zmień tytuł', 'Rename thread');
+  const titles = {
+    menu: node?.title, sections: move, summary: t('Podsumowanie', 'Summary'), rename,
+    groups: panel.group ? t('Edytuj grupę', 'Edit group') : t('Grupuj drzewa', 'Group trees'),
+    archive: actions.archive.title, restore: actions.restore.title, delete: actions.delete.title,
+  };
   const close = () => { if (!saving) setPopup(undefined); };
+  const editor = { t, saving, cancel: close, save: saveEdit, error: popup?.error };
   const locked = !!node && node.nativeId === busy;
   return <Context.Provider value={{ t, busy, show, openSummary }}>
     {children}
-    {popup && node && <dialog key={view} ref={dialog} className={'desktop-dialog '+ (view==='menu'?'context-list':'detail')}
+    {popup && node && <dialog key={view} ref={dialog} className={'desktop-dialog ' + (view === 'menu' ? 'context-list' : 'detail') + (view === 'groups' ? ' group-dialog' : '')}
       aria-labelledby="dialog-heading" onCancel={e=>{e.preventDefault();close();}}
       onClick={event=>{ if(event.target===event.currentTarget) close(); }}>
       <div className="dialog-content">
         <div className="dialog-top">
-          <h2 id="dialog-heading">{title}</h2>
+          <h2 id="dialog-heading">{titles[popup.view]}</h2>
           {view!=='menu' && <button className="x" disabled={saving} onClick={close} aria-label={t('Zamknij','Close')}><X size={17}/></button>}
         </div>
-        {view!=='menu' && <div className="target-name" dir="auto">{node.title}</div>}
+        {view!=='menu' && view!=='groups' && <div className="target-name" dir="auto">{node.title}</div>}
         {view==='menu' && <>
           <button disabled={!node.summary && !!busy} onClick={()=>openSummary(node)}>
             <Sparkles size={16}/>{node.summary ? t('Pokaż podsumowanie','View summary') : t('Podsumuj przez Codexa','Summarize with Codex')}</button>
+          <button onClick={() => show({ node, view: 'rename' })} title={t('Propozycja korzysta z limitu ChatGPT.', 'Suggestions use your ChatGPT allowance.')}>
+            <Pencil size={16}/><span>{rename}<small>{t('Propozycja zużyje część limitu ChatGPT', 'Suggestion uses your ChatGPT allowance')}</small></span>
+          </button>
           {!node.archived && <button onClick={()=>show({node,view:'sections'})}><FolderInput size={16}/>{move}<ChevronRight className="end" size={15}/></button>}
           <div className="rule"/>
           <button disabled={locked} onClick={()=>show({node,view:archive})}>
             {node.archived?<ArchiveRestore size={16}/>:<Archive size={16}/>}{actions[archive].label}</button>
           <button disabled={locked} className="danger" onClick={()=>show({node,view:'delete'})}><Trash2 size={16}/>{actions.delete.label}</button>
         </>}
+        {view === 'rename' && <TitleEditor {...editor} original={node.title}
+          pending={!popup.error && (!popup.result || !!popup.result.running)} suggestion={popup.result?.title}/>}
+        {view === 'groups' && (popup.result?.choices
+          ? <GroupEditor {...editor} options={popup.result as GroupOptions}/>
+          : <p role="status">{t('Wczytuję drzewa…', 'Loading trees…')}</p>)}
         {view==='summary' && <>
           <p dir="auto" className="full-summary">{node.summary}</p>
           {node.summaryStale && <p>{t('Po utworzeniu skrótu pojawiły się nowe wiadomości.','New messages arrived after this summary was generated.')}</p>}

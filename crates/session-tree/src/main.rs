@@ -1,4 +1,5 @@
 mod desktop;
+mod groups;
 use anyhow::{Context, Result, bail};
 use base64::{Engine, engine::general_purpose::STANDARD};
 use serde_json::{Value, json};
@@ -243,6 +244,12 @@ fn validate(value: &Value, schema: &Value) -> Result<()> {
                 }
             }
         }
+        "array" => {
+            let items = value.as_array().context("Expected an array")?;
+            for item in items {
+                validate(item, &schema["items"])?;
+            }
+        }
         "boolean" => {
             if !value.is_boolean() {
                 bail!("Expected a boolean");
@@ -270,7 +277,12 @@ fn native_id(value: &Value) -> Result<String> {
         .context("客户端未提供有效的对话 ID。")?;
     Ok(value.to_lowercase())
 }
-fn panel_snapshot(index: &Index, meta: &Value, selected: &Value) -> Result<Value> {
+fn panel_snapshot(
+    index: &Index,
+    meta: &Value,
+    selected: &Value,
+    groups: &[groups::Group],
+) -> Result<Value> {
     let index = conversation_index(index);
     let host = if meta["threadId"].is_null() {
         None
@@ -301,14 +313,20 @@ fn panel_snapshot(index: &Index, meta: &Value, selected: &Value) -> Result<Value
         "choose"
     };
     let native = host.or(selected);
-    let family = native
-        .as_ref()
-        .map(|id| family(&index, &key(id)))
-        .unwrap_or(index);
+    let (family, group) = if let Some(id) = &native {
+        let mut selected = family(&index, &key(id));
+        let group = groups::expand(&index, &mut selected, groups);
+        (selected, group)
+    } else {
+        (index, None)
+    };
     let revision = signature(
-        &json!({"mode":mode,"nativeId":native,"rootId":family.root_id,"nodes":visible_nodes(&family),"issues":family.issues}),
+        &json!({"mode":mode,"nativeId":native,"group":group,"rootId":family.root_id,"nodes":visible_nodes(&family),"issues":family.issues}),
     );
     let mut panel = json!({"version":1,"mode":mode,"nativeId":native,"index":family,"revision":&revision[..32]});
+    if let Some(group) = group {
+        panel["group"] = json!(group);
+    }
     if native.is_some() && panel["index"]["rootId"].is_null() {
         panel["index"]["rootId"] = Value::Null;
     }
@@ -379,7 +397,8 @@ impl Server {
             if host.is_some() && chosen.is_some() && host != chosen {
                 bail!("当前对话已经切换，请重新载入会话树。");
             }
-            let scope = serde_json::to_string(&(host.clone(), chosen.clone()))?;
+            let groups = groups::for_panel(self.service.path.parent().context("storage")?);
+            let scope = serde_json::to_string(&(&host, &chosen, &groups))?;
             let same_scope = self
                 .cached_panel
                 .as_ref()
@@ -412,14 +431,14 @@ impl Server {
                 }
                 panel.clone()
             } else {
-                panel_snapshot(&index, meta, &args["current_thread_id"])?
+                panel_snapshot(&index, meta, &args["current_thread_id"], &groups)?
             };
             let mut selected: Index = serde_json::from_value(panel["index"].clone())?;
             if panel["mode"] != "choose" && self.service.observe_index(&selected) {
                 let fresh = self.service.refresh(false)?;
                 if !Arc::ptr_eq(&fresh, &index) {
                     index = fresh;
-                    panel = panel_snapshot(&index, meta, &args["current_thread_id"])?;
+                    panel = panel_snapshot(&index, meta, &args["current_thread_id"], &groups)?;
                     selected = serde_json::from_value(panel["index"].clone())?;
                 }
             }

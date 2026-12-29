@@ -28,7 +28,17 @@ export interface SessionIndex {
   issues: Array<Record<string, unknown>>;
 }
 
+export interface TreeGroup { name: string; roots: string[] }
+export interface GroupOptions {
+  group?: TreeGroup | null;
+  root: string;
+  version: string;
+  choices: { id: string; title: string; workspace?: string; updatedAt?: string }[];
+}
+export type Lang = (pl: string, en: string) => string;
+
 export interface Panel {
+  group?: TreeGroup;
   version: number;
   mode: 'current' | 'selected' | 'choose';
   nativeId: string | null;
@@ -43,7 +53,8 @@ export interface HostContext {
 }
 
 export interface LoadOptions { refresh?: boolean; background?: boolean; context?: boolean; opening?: boolean }
-export interface DesktopResult {
+export interface DesktopResult extends Partial<GroupOptions> {
+  title?: string;
   running?: boolean;
   summary?: string;
   ticket?: string;

@@ -12,9 +12,11 @@ The plugin stores an index containing this metadata and excerpts in its own data
 
 Browsing leaves conversations unchanged. The panel can ask Codex to move a thread to a section or to archive, restore or permanently delete a thread. Archive, restore and delete require confirmation. Codex can also affect spawned agent threads. Subagent conversations are hidden from the normal graph, but their metadata can be present in the local index and can be requested through the advanced search tool.
 
-## Optional summaries
+The group editor lists local root titles and projects. Group names and root conversation IDs are stored locally in `groups.json` in the plugin data directory. Removing a group leaves all conversations in place.
 
-Only an explicit generation or refresh sends the selected title and a bounded sample of user and assistant messages to Codex via your signed-in ChatGPT account. The request uses an ephemeral thread without tools. Normal OpenAI service and account policies still apply. The model may miss details, particularly in long sessions. The plugin keeps the first three and latest fifteen eligible message excerpts, up to 1,200 characters each, from the first 128 MiB of decoded history. It excludes tool outputs and analysis records. Visible messages themselves can include sensitive information.
+## Optional summaries and title suggestions
+
+Choosing **Rename thread** immediately requests a title suggestion. This and explicit summary generation or refresh send the selected title and a bounded sample of user and assistant messages to Codex via your signed-in ChatGPT account. Title proposals stay in memory. Only saving the edited or proposed title changes the conversation name in Codex. The request uses an ephemeral thread without tools. Normal OpenAI service and account policies still apply. The model may miss details, particularly in long sessions. The plugin keeps the first three and latest fifteen eligible message excerpts, up to 1,200 characters each, from the first 128 MiB of decoded history. It excludes tool outputs and analysis records. Visible messages themselves can include sensitive information.
 
 Summaries are saved as plain text in JSON files in the plugin data directory and are included in panel search. The summary dialog lets you remove a saved summary. Deleting a conversation in the panel also attempts to remove its summary. Deletions outside the plugin may leave cached summaries and indexes.
 

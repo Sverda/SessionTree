@@ -15,6 +15,13 @@ export const desktopTools = [
   action('summarize', 'Generate a local thread summary using ChatGPT', { polish: { type: 'boolean' } }, { openWorldHint: true }),
   action('summary_status', 'Check the summary job', {}, { readOnlyHint: true }),
   action('clear_summary', 'Remove only the local summary'),
+  action('suggest_title', 'Suggest a thread title using ChatGPT', { polish: { type: 'boolean' } }, { openWorldHint: true }),
+  action('title_status', 'Check the title suggestion', {}, { readOnlyHint: true }),
+  action('rename', 'Save the accepted Codex thread title', { title: { type: 'string', minLength: 1, maxLength: 160 } }),
+  action('group_options', 'List local trees available to group', {}, { readOnlyHint: true }),
+  action('save_group', 'Update local links between trees', {
+    name: { type: 'string', maxLength: 80 }, roots: { type: 'array', items: id }, version: ticket,
+  }),
   action('sections', 'List Codex sidebar sections', {}, { readOnlyHint: true }),
   action('move', 'Move the selected thread to a Codex section', { section: { type: 'string', maxLength: 36 } }),
   action('prepare', 'Preview a thread management action', { action: { type: 'string', maxLength: 12 } }, { readOnlyHint: true }),
