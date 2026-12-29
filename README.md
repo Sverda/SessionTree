@@ -10,6 +10,8 @@ Open **New tab → More tools → Session Tree** from a conversation.
 - Widen the pane for a map. The initial view fits the family when it stays readable. Use the toolbar to zoom, fit the tree or return to the current conversation.
 - Search in either view. Matching conversations keep their ancestors for context. Select a conversation to open it. Archived conversations can be restored from the menu.
 
+Large trees load in batches. Titles and links appear first. The progress bar counts processed conversations across the whole tree, including folded branches. A spinner marks previews still being read. Saved summaries remain visible and loading pauses while the panel is hidden.
+
 The plugin maintains a separate local index. It uses the parent links recorded by Codex. Cloud-only conversations and remote workspaces are outside its scope.
 
 ## Work status

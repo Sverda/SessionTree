@@ -711,6 +711,79 @@ fn main() -> Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn test_server(root: &Path, home: PathBuf) -> Server {
+        let service = Service {
+            adapter: CodexAdapter::new(home),
+            path: root.join("data/index.json"),
+            snapshot: None,
+            signature: None,
+        };
+        Server {
+            desktop: desktop::Desktop::default(),
+            cached_panel: None,
+            service,
+            catalog: serde_json::from_str(CATALOG).unwrap(),
+            locale: None,
+            entry_ready: false,
+            icons: json!([]),
+        }
+    }
+
+    #[test]
+    fn large_tree_finishes_in_batches_without_new_messages_or_reopening() {
+        let root = tempfile::tempdir().unwrap();
+        let home = root.path().join("profile");
+        let sessions = home.join("sessions");
+        fs::create_dir_all(&sessions).unwrap();
+        let id = |i| format!("00000000-0000-4000-8000-{i:012}");
+        for i in 0..70 {
+            let parent = (i != 0).then(|| id(i - 1));
+            let meta =
+                json!({"type":"session_meta","payload":{"id":id(i),"forked_from_id":parent}});
+            let message =
+                json!({"type":"event_msg","payload":{"type":"user_message","message":"hello"}});
+            fs::write(
+                sessions.join(format!("rollout-{}.jsonl", id(i))),
+                format!("{meta}\n{message}\n"),
+            )
+            .unwrap();
+        }
+        let mut server = test_server(root.path(), home);
+        let meta = json!({"threadId":id(69)});
+        let mut panel = server
+            .call("open_session_tree_button", &json!({}), &meta)
+            .unwrap()["_meta"]["sessionTreePanel"]
+            .take();
+        let mut pending = 70;
+        loop {
+            let nodes = panel["index"]["nodes"].as_array().unwrap();
+            assert_eq!(nodes.len(), 70);
+            assert_eq!(panel["index"]["rootId"], key(&id(0)));
+            assert_eq!(nodes[69]["latestMessages"]["user"], "hello");
+            let remaining = nodes.iter().filter(|n| n["previewPending"] == true).count();
+            assert!(remaining < pending);
+            if pending == 70 {
+                assert!(remaining > 0);
+            }
+            assert_eq!(server.service.adapter.metrics.body_reads, 70 - remaining);
+            let result = server
+                .call(
+                    "session_tree_panel_data",
+                    &json!({"since_revision":panel["revision"]}),
+                    &meta,
+                )
+                .unwrap();
+            if remaining == 0 {
+                assert_eq!(result["structuredContent"]["unchanged"], true);
+                break;
+            }
+            pending = remaining;
+            panel = result["_meta"]["sessionTreePanel"].clone();
+        }
+        assert_eq!(server.service.adapter.metrics.directory_scans, 1);
+    }
+
     #[test]
     fn every_open_checks_again_but_foreground_polling_waits_for_database_changes() {
         let root = tempfile::tempdir().unwrap();
@@ -731,21 +804,7 @@ mod tests {
             rusqlite::params![id, log.to_str()],
         )
         .unwrap();
-        let service = Service {
-            adapter: CodexAdapter::new(home),
-            path: root.path().join("data/index.json"),
-            snapshot: None,
-            signature: None,
-        };
-        let mut server = Server {
-            desktop: desktop::Desktop::default(),
-            cached_panel: None,
-            service,
-            catalog: serde_json::from_str(CATALOG).unwrap(),
-            locale: None,
-            entry_ready: false,
-            icons: json!([]),
-        };
+        let mut server = test_server(root.path(), home);
         let meta = json!({"threadId":id});
         let first = server
             .call("open_session_tree_button", &json!({}), &meta)

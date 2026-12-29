@@ -17,6 +17,7 @@ export interface SessionNode {
   summarizing?: boolean;
   latestMessages?: { user?: string | null; assistant?: string | null };
   latestMessage?: { role: string; text: string } | null;
+  previewPending?: boolean;
   previewStatus?: Record<string, string>;
 }
 

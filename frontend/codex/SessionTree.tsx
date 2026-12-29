@@ -1,6 +1,6 @@
 import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from 'react';
-import { ChevronDown, ChevronRight, LocateFixed, MessageCircle, Minus, Plus, RefreshCw, Scan, Search, X } from 'lucide-react';
+import { ChevronDown, ChevronRight, LoaderCircle, LocateFixed, MessageCircle, Minus, Plus, RefreshCw, Scan, Search, X } from 'lucide-react';
 import { selectTree } from '../../plugins/session-tree/src/core/tree.mjs';
 import { horizontalTree, horizontalEdgePath } from '../../plugins/session-tree/src/core/layout.mjs';
 import { panelChoices, panelNodeUrl } from '../../plugins/session-tree/src/ui/codex/panel-model.mjs';
@@ -20,8 +20,21 @@ function watchSidebar(change: () => void) {
 }
 const isSidebar = () => sidebar.matches;
 
+function PreviewSkeleton() {
+  return <span className="node-meta skeleton-lines" aria-hidden="true"><i/><i/></span>;
+}
+
+function TreeSkeleton() {
+  return <div className="skeleton-tree" aria-hidden="true">
+    {[0, 1, 2, 1].map((depth, i) => <div key={i} className="skeleton-card" style={{ '--depth': depth } as CSSProperties}>
+      <i/><PreviewSkeleton/>
+    </div>)}
+  </div>;
+}
+
 function Heading({ node, active, mode, ui }: { node: SessionNode; active?: boolean; mode: Panel['mode']; ui: UI }) {
   return <span className="node-heading">
+    {node.previewPending && <LoaderCircle className="spin preview-spinner" size={13} aria-label={ui.t('loading')}/>}
     <span className="node-title" dir="auto">{node.missing ? ui.t('none') : node.title}</span>
     {(active || node.archived) && <span className="node-badges">
       {active && <span className="current-badge">{ui.t(mode === 'current' ? 'current' : 'selected')}</span>}
@@ -31,6 +44,9 @@ function Heading({ node, active, mode, ui }: { node: SessionNode; active?: boole
 }
 function Previews({ node, ui }: { node: SessionNode; ui: UI }) {
   if (node.summary) return <span className="node-meta summary" dir="auto" title={node.summary}>{node.summary}</span>;
+  if (node.previewPending && !node.latestMessages?.user && !node.latestMessages?.assistant && !node.latestMessage) {
+    return <PreviewSkeleton/>;
+  }
   const lines = messagePreviewLines(node, ui.t);
   return <span className="node-meta" title={lines.join('\n')}>
     {lines.map((line: string, index: number) => <span className="message-line" key={index}>{line}</span>)}
@@ -43,16 +59,17 @@ const Card = memo(function Card({ item, active, ancestor, compact, mode, ui, ope
   const { node, depth, hasChildren, folded } = item;
   const contextMenu = useThreadMenu(node);
   const title = node.missing ? ui.t('none') : node.title;
+  const preview = node.previewPending ? ui.t('loading') : node.summary || messagePreviewLines(node, ui.t).join('\n');
   const Toggle = compact ? (folded ? ChevronRight : ChevronDown) : (folded ? Plus : Minus);
   const position: CSSProperties = compact ? { '--depth': Math.min(depth, 8) } as CSSProperties :
     { left: item.x, top: item.y, width: item.width, height: item.height };
   const className = 'node' + (active ? ' current' : ancestor ? ' ancestor' : '') +
     (node.contextOnly ? ' context' : '') + (node.archived ? ' archived' : '');
-  return <div className="graph-card" role="treeitem" aria-level={depth + 1}
+  return <div className="graph-card" role="treeitem" aria-busy={node.previewPending} aria-level={depth + 1}
     aria-expanded={hasChildren ? !folded : undefined}
     style={position} onContextMenu={contextMenu}>
     <button type="button" className={className} disabled={!panelNodeUrl(node)} aria-current={active ? 'page' : undefined}
-      title={title + '\n' + (node.summary || messagePreviewLines(node, ui.t).join('\n'))} onClick={() => open(node)}>
+      title={title + '\n' + preview} onClick={() => open(node)}>
       {compact && !hasChildren && <MessageCircle className="leaf" aria-hidden="true" size={15}/>}
       <span className="node-text"><Heading node={node} active={active} mode={mode} ui={ui}/><Previews node={node} ui={ui}/></span>
     </button>
@@ -232,10 +249,20 @@ export function SessionTreeApp() {
   }, [tree]);
   const choices = panel?.mode === 'choose' ? panelChoices(panel.index, deferredQuery) as SessionNode[] : [];
   const count = panel?.index.nodes.filter(node => !node.missing).length || 0;
-  const toolbar = useMemo(() => panel?.mode === 'selected'
-    ? <button id="choose-again" className="caption choose-again" title={ui.t('choose')} aria-label={ui.t('choose')} onClick={() => { setQuery(''); state.select(); }}>{ui.count(count)} ⌄</button>
-    : <span id="count" className="caption" title={ui.count(count)}>{ui.count(count)}</span>,
-  [panel?.mode, count, ui, state.select]);
+  const pending = panel && tree ? panel.index.nodes.filter(node => node.previewPending && !node.missing).length : 0;
+  const starting = state.transitioning && !state.status.error;
+  const progress = pending && !state.status.error ? count - pending : null;
+  const toolbar = useMemo(() => {
+    const loading = ui.locale === 'pl' ? 'Wczytuję podglądy' : ui.locale === 'en' ? 'Loading previews' : ui.t('loading');
+    const caption = progress === null ? ui.count(count) :
+      <span className="preview-progress" role="status" aria-atomic="true" title={loading}>
+        <span>{loading}</span><span dir="ltr">{progress} / {count}</span>
+        <progress value={progress} max={count} aria-label={loading}/>
+      </span>;
+    return panel?.mode === 'selected'
+      ? <button id="choose-again" className="caption choose-again" title={ui.t('choose')} aria-label={ui.t('choose')} onClick={() => { setQuery(''); state.select(); }}>{caption} ⌄</button>
+      : <span id="count" className="caption" title={ui.count(count)}>{caption}</span>;
+  }, [panel?.mode, count, progress, ui, state.select]);
   return <>
     <header className="panel-heading">
       <span className="tree-icon" aria-hidden="true" dangerouslySetInnerHTML={{ __html: icon }}/>
@@ -244,10 +271,13 @@ export function SessionTreeApp() {
         placeholder={ui.t('search')} aria-label={ui.t('search')} onChange={event => setQuery(event.target.value)}/></label>
       <button id="refresh" className="icon-button" title={ui.t('refresh')} aria-label={ui.t('refresh')} disabled={state.loading} onClick={state.refresh}><RefreshCw size={17}/></button>
     </header>
-    <div id="status" className={'status' + (state.status.error ? ' error' : '')} role="status" aria-live="polite"
-      hidden={!state.status.key} title={state.status.detail}>{state.status.key ? ui.t(state.status.key) : ''}</div>
+    <div id="status" className={'status' + (state.status.error ? ' error' : starting ? ' starting' : '')} role="status" aria-live="polite"
+      hidden={!state.status.key && !starting} title={state.status.detail}>
+      {starting ? <><LoaderCircle className="spin" size={15}/>{ui.locale === 'pl' ? 'Wczytuję drzewo rozmów…' : ui.locale === 'en' ? 'Loading conversation tree…' : ui.t('loading')}</> : state.status.key && ui.t(state.status.key)}
+    </div>
     {notice && <button className="desktop-notice" onClick={() => setNotice('')}><span role="status">{notice}</span><X size={15}/></button>}
-    <main>
+    <main aria-busy={starting || progress !== null} className={state.status.error ? 'load-failed' : undefined}>
+      {starting && <TreeSkeleton/>}
       {panel?.mode === 'choose' && <section id="picker" hidden={state.transitioning}>
         <p id="picker-note" className="note">{ui.t(choices.length ? 'choose' : 'none')}</p>
         <p id="choice-count" className="caption">{choices.length > 50 ? '50 / ' + ui.count(choices.length) : ui.count(choices.length)}</p>

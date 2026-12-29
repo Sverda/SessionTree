@@ -491,10 +491,16 @@ impl CodexAdapter {
         let mut records = BTreeMap::new();
         let mut seen = BTreeSet::new();
         let mut preview_budget = self.preview_budget;
-        for (path, archived) in &files {
+        // Finish queued previews before new writes can spend the next batch's budget.
+        let deferred = &change.deferred;
+        let queued = deferred.iter().filter_map(|path| files.get_key_value(path));
+        let rest = files.iter().filter(|(path, _)| !deferred.contains(*path));
+        for (path, archived) in queued.chain(rest) {
             let previous = self.cache.get(path);
-            let check =
-                change.full || previous.is_none() || change.paths.contains_key(&path_key(path));
+            let check = change.full
+                || previous.is_none()
+                || deferred.contains(path)
+                || change.paths.contains_key(&path_key(path));
             let stamp = if check {
                 fs::metadata(path).map(|info| (Stamp::new(&info, path), Some(info)))
             } else {
@@ -512,6 +518,10 @@ impl CodexAdapter {
                     if let Some(saved) = ids_by_path
                         .get(&path_key(path))
                         .and_then(|id| self.seeded.get(id))
+                        // A database-only placeholder cannot supply the actual parent.
+                        .filter(|node| {
+                            node.extra.get("ancestryUnknown") != Some(&Value::Bool(true))
+                        })
                     {
                         let parent = saved
                             .parent_id
@@ -553,24 +563,24 @@ impl CodexAdapter {
                 let cost = if path.extension().is_some_and(|ext| ext == "zst") {
                     64 * 1024 * 1024usize
                 } else {
+                    // Limit the panel to 32 files even when every log is small.
                     (stamp.size as usize)
                         .saturating_mul(4)
-                        .min(15 * 1024 * 1024)
+                        .clamp(2 * 1024 * 1024, 15 * 1024 * 1024)
                 };
-                let needs_preview = !unchanged || (preview.is_none() && file_issues.is_empty());
-                if focused && needs_preview && !is_subagent && cost <= preview_budget {
-                    preview_budget = preview_budget.saturating_sub(cost);
-                    let retry = !file_issues.is_empty();
-                    file_issues.clear();
+                let mut extra = BTreeMap::new();
+                let needs_preview =
+                    focused && !is_subagent && preview.is_none() && file_issues.is_empty();
+                if needs_preview && cost > preview_budget {
+                    self.changes.defer_preview(path);
+                    extra.insert("previewPending".into(), Value::Bool(true));
+                } else if needs_preview {
+                    preview_budget -= cost;
                     self.metrics.body_reads += 1;
                     let info = info.map(Ok).unwrap_or_else(|| fs::metadata(path))?;
                     match preview::read_previews(
                         path,
-                        if retry {
-                            None
-                        } else {
-                            previous.and_then(|previous| previous.preview.as_ref())
-                        },
+                        previous.and_then(|previous| previous.preview.as_ref()),
                         &info,
                     ) {
                         Ok(next) => preview = Some(next),
@@ -582,7 +592,6 @@ impl CodexAdapter {
                         }
                     }
                 }
-                let mut extra = BTreeMap::new();
                 let fallback_title = format!("会话 {}", id.chars().take(8).collect::<String>());
                 extra.insert(
                     "createdAt".into(),
@@ -701,7 +710,9 @@ impl CodexAdapter {
                         .is_none_or(|e| e.kind() != std::io::ErrorKind::NotFound)
                         && let Some(previous) = previous
                     {
-                        insert_record(&mut records, previous.record.clone());
+                        let mut record = previous.record.clone();
+                        record.extra.remove("previewPending");
+                        insert_record(&mut records, record);
                         seen.insert(path.clone());
                     }
                     issues.push(json!({"kind":"rollout-unavailable","file":path.file_name().map(|name|name.to_string_lossy()),"message":error.to_string()}));

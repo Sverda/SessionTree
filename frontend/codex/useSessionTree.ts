@@ -71,11 +71,14 @@ export function useSessionTree() {
           previous?.group?.roots.join() !== next.group?.roots.join()) setFamilyEpoch(value => value + 1);
         lastPanel = next; setPanel(next); setTransitioning(false);
         setStatus({ key: '', error: false, detail: '' });
-        delay = next === previous ? Math.min(30000, delay * 1.5) : 12000;
+        // Only a new, incomplete tree needs another batch. Keep idle polling slow.
+        const more = next.mode !== 'choose' && next.index.nodes.some(node => node.previewPending);
+        if (more && next !== previous) delay = 120;
+        else delay = next === previous ? Math.min(30000, Math.max(12000, delay * 1.5)) : 12000;
       } catch (error) {
         if (!stopped && ticket === epoch) {
           setStatus({ key: 'error', error: true, detail: dataLoadError(error as Error) });
-          delay = Math.min(60000, delay * 2);
+          delay = Math.min(60000, Math.max(12000, delay * 2));
         }
       } finally {
         if (!stopped) {
