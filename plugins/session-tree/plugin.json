@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "session-tree",
-  "version": "0.9.1-desktop.2",
+  "version": "0.9.1-desktop.3",
   "description": "Browse, summarize and organize local Codex conversations in a searchable map or sidebar.",
   "extensions": {
     "com.openai": {
