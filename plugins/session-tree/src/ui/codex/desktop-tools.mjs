@@ -1,3 +1,5 @@
+import { GROUP_NAME_LIMIT } from './conversation-view.mjs';
+
 // Native-only. No action is exposed to the assistant as a model tool.
 const id = { type: 'string', maxLength: 36, pattern: '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' };
 const ticket = { type: 'string', maxLength: 64 };
@@ -23,7 +25,7 @@ export const desktopTools = [
   }),
   action('group_options', 'List local trees available to group', {}, { readOnlyHint: true }),
   action('save_group', 'Update local links between trees', {
-    name: { type: 'string', maxLength: 80 }, roots: { type: 'array', items: id }, version: ticket,
+    name: { type: 'string', maxLength: GROUP_NAME_LIMIT }, roots: { type: 'array', items: id }, version: ticket,
   }),
   action('sections', 'List Codex sidebar sections', {}, { readOnlyHint: true }),
   action('move', 'Move the selected thread to a Codex section', { section: { type: 'string', maxLength: 36 } }),

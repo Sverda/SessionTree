@@ -21,7 +21,9 @@ A green border around the entire card and a **Working** badge mark an in-progres
 
 ## Tree groups
 
-Choose **Group trees** above the map or list, enter a name and select another tree by its root title or project. The current tree stays selected. Open a conversation in any member tree to see all of them under the group name. Search, zoom and fold branches as usual. Select the group name to add or remove trees, rename the group or choose **Ungroup trees**. Each tree belongs to at most one group. Groups are local to SessionTree and preserve Codex parent links and sidebar sections.
+Choose **Group trees** above the map or list, select another tree and click **Save**. The current tree stays selected. Leave the name blank to use the current tree’s root conversation title (up to 80 characters), or enter your own name.
+
+Open a conversation in any member tree to see all of them together. Select the group name to rename it, add or remove trees or choose **Ungroup trees**. Each tree belongs to at most one group. Groups are local to SessionTree and preserve Codex parent links and sidebar sections.
 
 ## Summaries and thread actions
 

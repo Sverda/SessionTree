@@ -29,6 +29,20 @@ export function withoutArchived(index) {
   return { ...index, nodes, currentId };
 }
 
+export const GROUP_NAME_LIMIT = 80;
+
+// JSON Schema counts Unicode code points, whereas HTML maxLength counts UTF-16 units.
+export function limitGroupName(value) {
+  return [...value].slice(0, GROUP_NAME_LIMIT).join('');
+}
+
+/** The current conversation can be a fork. Only its tree's root supplies the default. */
+export function defaultGroupName({ root, choices }) {
+  const title = choices.find(choice => choice.id === root)?.title ?? '';
+  const line = title.replace(/\p{Cc}+/gu, ' ').trim();
+  return limitGroupName(line).trimEnd() || root;
+}
+
 /** Count the whole family, regardless of search or collapsed branches. */
 export function panelProgress(panel) {
   let count = 0, pending = 0;

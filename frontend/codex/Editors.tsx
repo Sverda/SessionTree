@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { LoaderCircle, Search, Sparkles } from 'lucide-react';
+import { defaultGroupName, limitGroupName } from '../../plugins/session-tree/src/ui/codex/conversation-view.mjs';
 import type { GroupOptions, Lang } from './types';
 
 interface EditorProps {
@@ -52,6 +53,7 @@ export function TitleEditor({ original, suggestion, pending, ...props }: EditorP
 export function GroupEditor({ options, ...props }: EditorProps & { options: GroupOptions }) {
   const { t, save, error, saving } = props;
   const { root, choices, group, version } = options;
+  const defaultName = defaultGroupName(options);
   const [name, setName] = useState(group?.name ?? '');
   const [selected, setSelected] = useState(() => new Set(choices.filter(c => c.id === root || group?.roots.includes(c.id)).map(c => c.id)));
   const [query, setQuery] = useState('');
@@ -62,7 +64,7 @@ export function GroupEditor({ options, ...props }: EditorProps & { options: Grou
       Number(selected.has(b.id)) - Number(selected.has(a.id)) || (b.updatedAt || '').localeCompare(a.updatedAt || ''));
   const limit = selected.size + 40;
   const ungroup = t('Rozwiąż grupę', 'Ungroup trees');
-  const invalid = selected.size < 2 || !name.trim();
+  const invalid = selected.size < 2;
   if (dissolve) return <>
     <p>{t('Rozwiązać grupę? Wszystkie rozmowy i ich rozgałęzienia pozostaną bez zmian.',
       'Ungroup these trees? All conversations and branches will stay intact.')}</p>
@@ -76,15 +78,16 @@ export function GroupEditor({ options, ...props }: EditorProps & { options: Grou
   </>;
   return <form className="editor" onSubmit={event => {
     event.preventDefault();
-    if (!invalid) save({ name: name.trim(), roots: [...selected], version });
+    if (!invalid) save({ name: name.trim() || defaultName, roots: [...selected], version });
   }}>
-    <label>{t('Nazwa grupy', 'Group name')}
-      <input autoFocus dir="auto" required maxLength={80} value={name} onChange={event => setName(event.target.value)}/>
+    <label>{t('Nazwa grupy (opcjonalna)', 'Group name (optional)')}
+      <input autoFocus={!!group} dir="auto" value={name} placeholder={defaultName}
+        onChange={event => setName(limitGroupName(event.target.value))}/>
     </label>
     <p>{t('Wybierz co najmniej dwa drzewa. Grupa będzie widoczna tylko w SessionTree.',
       'Select at least two trees. This group is local to SessionTree.')}</p>
     <label className="tree-search"><Search size={15}/>
-      <input type="search" value={query} aria-label={t('Szukaj drzew', 'Search trees')}
+      <input autoFocus={!group} type="search" value={query} aria-label={t('Szukaj drzew', 'Search trees')}
         placeholder={t('Szukaj po tytule lub projekcie', 'Search by title or project')} onChange={e => setQuery(e.target.value)}/>
     </label>
     <div className="tree-choices">
