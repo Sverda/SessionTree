@@ -55,7 +55,9 @@
       let result;
       try {
         if (request.method === 'ui/initialize') result = { protocolVersion: '2026-01-26', hostCapabilities: { openLinks: {} }, hostContext: { theme: 'dark', locale } };
-        else if (request.method === 'tools/call') {
+        else if (request.method === 'tools/call' && request.params.name === 'session_tree_activity' && !disconnected) {
+          result = { _meta: { desktop: { activity: { [ids[3]]: 'working', [ids[4]]: 'uncertain' } } } };
+        } else if (request.method === 'tools/call') {
           calls++; document.getElementById('calls').textContent = `示例数据请求 ${calls} 次 · 模型请求 0 次`;
           if (disconnected) throw new Error('Transport closed');
           const data = snapshot(request.params.arguments?.current_thread_id);

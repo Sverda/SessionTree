@@ -1,10 +1,10 @@
 import { memo, useCallback, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import type { CSSProperties, KeyboardEvent, PointerEvent, ReactNode } from 'react';
-import { ChevronDown, ChevronRight, LoaderCircle, LocateFixed, MessageCircle, Minus, Plus, RefreshCw, Scan, Search, X } from 'lucide-react';
+import { Archive, ArchiveX, ChevronDown, ChevronRight, LoaderCircle, LocateFixed, MessageCircle, Minus, Plus, RefreshCw, Scan, Search, X } from 'lucide-react';
 import { selectTree } from '../../plugins/session-tree/src/core/tree.mjs';
 import { horizontalTree, horizontalEdgePath } from '../../plugins/session-tree/src/core/layout.mjs';
 import { panelChoices, panelNodeUrl } from '../../plugins/session-tree/src/ui/codex/panel-model.mjs';
-import { messagePreviewLines } from '../../plugins/session-tree/src/ui/codex/conversation-view.mjs';
+import { messagePreviewLines, panelProgress, withoutArchived } from '../../plugins/session-tree/src/ui/codex/conversation-view.mjs';
 import { createI18n } from '../../plugins/session-tree/src/ui/codex/i18n.mjs';
 import icon from '../../plugins/session-tree/assets/session-tree.svg?raw';
 import { GroupButton, ThreadActions, ThreadButtons, useThreadMenu } from './ThreadActions';
@@ -19,6 +19,19 @@ function watchSidebar(change: () => void) {
   return () => sidebar.removeEventListener('change', change);
 }
 const isSidebar = () => sidebar.matches;
+
+const archiveKey = 'session-tree.hideArchived';
+function useArchiveFilter() {
+  const [hidden, setHidden] = useState(() => {
+    try { return localStorage.getItem(archiveKey) === 'true'; }
+    catch { return false; }
+  });
+  return [hidden, () => {
+    setHidden(!hidden);
+    try { localStorage.setItem(archiveKey, String(!hidden)); }
+    catch { /* Storage can be disabled in an embedded panel. */ }
+  }] as const;
+}
 
 function PreviewSkeleton() {
   return <span className="node-meta skeleton-lines" aria-hidden="true"><i/><i/></span>;
@@ -83,7 +96,7 @@ const Card = memo(function Card({ item, active, ancestor, compact, mode, ui, ope
 
 const Graph = memo(function Graph({ geometry, ancestors, panel, ui, query, centerRequest, toolbar, onLocate, open, toggle }: {
   geometry: Geometry; ancestors: ReadonlySet<string>; panel: Panel; ui: UI; query: string; centerRequest: number;
-  toolbar: ReactNode; onLocate(): void;
+  toolbar: ReactNode; onLocate?: () => void;
   open(node: SessionNode): void; toggle(id: string): void;
 }) {
   const viewport = useRef<HTMLDivElement>(null);
@@ -134,12 +147,13 @@ const Graph = memo(function Graph({ geometry, ancestors, panel, ui, query, cente
       lastQuery.current = query;
       return;
     }
-    if (!centered.current || centerRequest !== lastRequest.current) {
+    if (query.trim() && (!centered.current || query !== lastQuery.current)) {
+      center(geometry.nodes.find(item => !item.node.contextOnly), Math.min(1, currentView.current.scale));
+    } else if (!centered.current || centerRequest !== lastRequest.current) {
       if (!centered.current) initialView();
       else locate();
       if (!query.trim() || geometry.nodes.some(item => item.node.id === panel.index.currentId)) lastRequest.current = centerRequest;
     }
-    else if (query !== lastQuery.current && query.trim()) center(geometry.nodes.find(item => !item.node.contextOnly), Math.min(1, currentView.current.scale));
     lastQuery.current = query;
   }, [geometry, centerRequest, query, compact]);
   useLayoutEffect(() => {
@@ -184,7 +198,7 @@ const Graph = memo(function Graph({ geometry, ancestors, panel, ui, query, cente
     if (event.key === '+' || event.key === '=') zoom(1.2);
     if (event.key === '-') zoom(1 / 1.2);
     if (event.key === '0') fit();
-    if (event.key === 'Home') onLocate();
+    if (event.key === 'Home') onLocate?.();
     if (event.key.startsWith('Arrow')) setView(old => ({ ...old, x: old.x + (event.key === 'ArrowLeft' ? 40 : event.key === 'ArrowRight' ? -40 : 0), y: old.y + (event.key === 'ArrowUp' ? 40 : event.key === 'ArrowDown' ? -40 : 0) }));
   }
   return <>
@@ -193,7 +207,7 @@ const Graph = memo(function Graph({ geometry, ancestors, panel, ui, query, cente
       <span id="zoom-value" dir="ltr">{ui.percent(view.scale)}</span>
       <button id="zoom-in" title={ui.t('zoom') + ' +'} aria-label={ui.t('zoom') + ' +'} onClick={() => zoom(1.2)}><Plus size={17}/></button>
       <button id="fit" title={ui.t('fit')} aria-label={ui.t('fit')} onClick={() => fit()}><Scan size={17}/></button>
-      <button id="locate" title={ui.t('locate')} aria-label={ui.t('locate')} onClick={onLocate}><LocateFixed size={17}/></button>
+      <button id="locate" title={ui.t('locate')} aria-label={ui.t('locate')} disabled={!onLocate} onClick={onLocate}><LocateFixed size={17}/></button>
     </div>}</div>
     <div ref={viewport} id="viewport" tabIndex={0} aria-label={ui.t('title')} hidden={!geometry.nodes.length}
       className={'viewport' + (compact ? ' sidebar' : dragging ? ' dragging' : '')}
@@ -215,12 +229,12 @@ const Graph = memo(function Graph({ geometry, ancestors, panel, ui, query, cente
         </div>
       </div>
     </div>
-    <p id="empty" className="note" hidden={!!geometry.nodes.length}>{ui.t('none')}</p>
   </>;
 });
 
 export function SessionTreeApp() {
   const state = useSessionTree(), ui = useMemo(() => createI18n(state.locale), [state.locale]);
+  const [hideArchived, toggleArchived] = useArchiveFilter();
   const [query, setQuery] = useState(''), deferredQuery = useDeferredValue(query);
   const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   const [notice, setNotice] = useState('');
@@ -230,9 +244,18 @@ export function SessionTreeApp() {
     return () => clearTimeout(timer);
   }, [notice]);
   const [centerRequest, setCenterRequest] = useState(0);
-  const { panel, count = 0, pending = 0 } = state;
-  const tree = useMemo(() => panel && panel.mode !== 'choose'
-    ? selectTree(panel.index, { query: deferredQuery, archived: true }) : null, [panel, deferredQuery]);
+  const { panel } = state;
+  // Only the display and its counts are filtered. Actions and preview polling use the full family.
+  const filtered = useMemo(() => {
+    if (!panel || !hideArchived) return;
+    const index = withoutArchived(panel.index);
+    if (index !== panel.index) return { index, ...panelProgress({ mode: panel.mode, index }) };
+  }, [panel, hideArchived]);
+  const index = filtered?.index ?? panel?.index;
+  const { count = 0, pending = 0 } = filtered ?? state;
+  const empty = ui.t(!count && state.count ? 'archivesHidden' : 'none');
+  const tree = useMemo(() => index && panel?.mode !== 'choose'
+    ? selectTree(index, { query: deferredQuery, archived: true }) : null, [index, panel?.mode, deferredQuery]);
   const geometry = useMemo(() => tree && horizontalTree(tree, { collapsed, query: deferredQuery, height: 141 }) as Geometry,
     [tree, deferredQuery, collapsed]);
   useEffect(() => { setCollapsed(new Set()); setQuery(''); }, [state.familyEpoch]);
@@ -247,7 +270,7 @@ export function SessionTreeApp() {
     setQuery('');
     setCenterRequest(value => value + 1);
   }, [tree]);
-  const choices = panel?.mode === 'choose' ? panelChoices(panel.index, deferredQuery) as SessionNode[] : [];
+  const choices = index && panel?.mode === 'choose' ? panelChoices(index, deferredQuery) as SessionNode[] : [];
   const status = state.status.key ? state.status : state.navigation;
   const failed = state.status.key === 'error';
   const starting = state.transitioning && !failed;
@@ -269,6 +292,10 @@ export function SessionTreeApp() {
       <h1 id="heading" title={ui.t('title')}>{ui.t('title')}</h1>
       <label className="search"><Search size={17} aria-hidden="true"/><input id="search" type="search" dir="auto" value={query}
         placeholder={ui.t('search')} aria-label={ui.t('search')} onChange={event => setQuery(event.target.value)}/></label>
+      <button id="hide-archived" className="icon-button" aria-pressed={hideArchived} aria-label={ui.t('hideArchived')}
+        title={ui.t(hideArchived ? 'showArchived' : 'hideArchived')} onClick={toggleArchived}>
+        {hideArchived ? <ArchiveX size={17}/> : <Archive size={17}/>}
+      </button>
       <button id="refresh" className="icon-button" title={ui.t('refresh')} aria-label={ui.t('refresh')} disabled={state.loading} onClick={state.refresh}><RefreshCw size={17}/></button>
     </header>
     <div id="status" className={'status' + ((failed || status.key === 'openError') ? ' error' : starting ? ' starting' : '')} role="status" aria-live="polite"
@@ -279,7 +306,7 @@ export function SessionTreeApp() {
     <main aria-busy={starting || progress !== null} className={failed ? 'load-failed' : undefined}>
       {starting && <TreeSkeleton/>}
       {panel?.mode === 'choose' && <section id="picker" hidden={state.transitioning}>
-        <p id="picker-note" className="note">{ui.t(choices.length ? 'choose' : 'none')}</p>
+        <p id="picker-note" className="note">{choices.length ? ui.t('choose') : empty}</p>
         <p id="choice-count" className="caption">{choices.length > 50 ? '50 / ' + ui.count(choices.length) : ui.count(choices.length)}</p>
         <div id="choices" className="choices" aria-label={ui.t('choose')}>{choices.slice(0, 50).map(node =>
           <button key={node.id} type="button" className={'choice' + (node.archived ? ' archived' : '')} onClick={() => state.select(node.nativeId)}>
@@ -288,8 +315,9 @@ export function SessionTreeApp() {
       </section>}
       {panel && tree && geometry && <section id="family" className={panel.group ? 'grouped' : undefined} aria-label={panel.group?.name ?? ui.t('title')} hidden={state.transitioning}>
         <ThreadActions key={panel.nativeId + '/' + panel.index.rootId} panel={panel} visible={state.visible && !state.transitioning} locale={ui.locale} request={state.desktop} refresh={state.refresh} setNotice={setNotice}>
-          <Graph key={state.familyEpoch} geometry={geometry} ancestors={tree.currentPath} panel={panel} ui={ui} query={deferredQuery} centerRequest={centerRequest} open={state.open} toggle={toggle} onLocate={locate}
-            toolbar={toolbar}/>
+          <Graph key={state.familyEpoch + '/' + !!filtered} geometry={geometry} ancestors={tree.currentPath} panel={panel} ui={ui} query={deferredQuery} centerRequest={centerRequest} open={state.open} toggle={toggle}
+            onLocate={index?.currentId ? locate : undefined} toolbar={toolbar}/>
+          {!geometry.nodes.length && <p id="empty" className="note">{empty}</p>}
         </ThreadActions>
       </section>}
     </main>

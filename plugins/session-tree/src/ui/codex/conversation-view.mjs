@@ -6,6 +6,29 @@ export function conversationIndex(index) {
   return { ...index, nodes, issues: index.issues.filter(issue => !issue.id || visible.has(issue.id)) };
 }
 
+/** Skip archived cards while keeping visible forks under their nearest visible ancestor. */
+export function withoutArchived(index) {
+  const parents = new Map();
+  for (const node of index.nodes) if (node.archived) parents.set(node.id, node.parentId);
+  if (!parents.size) return index;
+
+  const nodes = index.nodes.filter(node => !node.archived).map(node => {
+    if (!parents.has(node.parentId)) return node;
+    let parentId = node.parentId;
+    const skipped = new Set();
+    while (parents.has(parentId) && !skipped.has(parentId)) {
+      skipped.add(parentId);
+      parentId = parents.get(parentId);
+    }
+    if (skipped.has(parentId)) parentId = null;
+    // Resolve shared chains once, even when many forks have the same archived parent.
+    for (const id of skipped) parents.set(id, parentId);
+    return { ...node, parentId };
+  });
+  const currentId = parents.has(index.currentId) ? undefined : index.currentId;
+  return { ...index, nodes, currentId };
+}
+
 /** Count the whole family, regardless of search or collapsed branches. */
 export function panelProgress(panel) {
   let count = 0, pending = 0;

@@ -98,6 +98,9 @@ export function createI18n(requested) {
     pl: ['Wczytuję drzewo rozmów…', 'Wczytuję podglądy', 'Nie udało się otworzyć rozmowy. Spróbuj ponownie.'],
     en: ['Loading conversation tree…', 'Loading previews', 'Could not open the conversation. Try again.'],
   }[match] ?? [words.loading, words.loading, words.error];
+  [words.hideArchived, words.showArchived, words.archivesHidden] = match === 'pl'
+    ? ['Ukryj zarchiwizowane rozmowy', 'Pokaż zarchiwizowane rozmowy', 'Wszystkie rozmowy są w archiwum.']
+    : ['Hide archived chats', 'Show archived chats', 'All chats are archived.'];
   const number = new Intl.NumberFormat(tag), percent = new Intl.NumberFormat(tag, { style: 'percent', maximumFractionDigits: 0 });
   const t = key => words[key] || key;
   t.locale = match;

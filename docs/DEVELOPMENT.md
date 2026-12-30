@@ -103,7 +103,7 @@ For source development on Windows, build first, then run scripts/install.ps1. It
 
 ## Use and rollback
 
-Open an existing conversation's right pane: **New tab → More tools → Session Tree**. The entry follows the client language. Each conversation opens its own family. Search, pan, zoom, fit, locate and branch collapse retain their existing behavior. Archived chats remain visible and cannot be opened. A conversation picker appears when host context is unavailable. This refactor does not add a shallower shortcut.
+Open an existing conversation's right pane via **New tab → More tools → Session Tree**. The entry follows the client language. Each conversation opens its own family. Search, pan, zoom, fit, locate and branch collapse retain their existing behavior. Archived chats are visible by default. Use **Hide archived chats** to filter them out or restore them from the conversation menu before opening them. A conversation picker appears when host context is unavailable.
 
 Keep the previous working ZIP. To roll back an imported preview, uninstall it and import the previous ZIP; restart the client if it retains an old MCP connection. The plugin does not modify original conversations or Codex installation files. Its plugin-owned index remains compatible with the previous format.
 

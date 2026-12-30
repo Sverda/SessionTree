@@ -1,6 +1,6 @@
 # SessionTree privacy information
 
-Last updated: 2026-12-29
+Last updated: 2026-12-30
 
 [Sverda](https://github.com/Sverda) maintains this independent Desktop fork of SessionTree by ether-zhang.
 
@@ -11,6 +11,8 @@ SessionTree runs as a local MCP process. It reads Codex conversation files and l
 The plugin stores an index containing this metadata and excerpts in its own data directory. The installed package uses the host-provided plugin data directory. Source development can use an explicitly selected data directory. An assistant-requested compatibility view can also create a small local .sessiontree shortcut in that directory.
 
 Browsing leaves conversations unchanged. The panel can ask Codex to move a thread to a section or to archive, restore or permanently delete a thread. Archive, restore and delete require confirmation. Codex can also affect spawned agent threads. Subagent conversations are hidden from the normal graph, but their metadata can be present in the local index and can be requested through the advanced search tool.
+
+When the host allows local storage, the panel remembers whether to hide archived conversations as a single boolean preference. Filtering leaves the local index and conversations unchanged.
 
 While a tree is visible, the panel reads the latest turn status and timestamps for its local conversations. It also checks the session file modification time for long-running turns. These checks do not request model generation or store a separate activity log.
 

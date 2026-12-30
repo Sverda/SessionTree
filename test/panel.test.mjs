@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { createIndex, selectFamily } from '../plugins/session-tree/src/core/tree.mjs';
 import { panelSnapshot, panelChoices, panelRows, panelNodeUrl } from '../plugins/session-tree/src/ui/codex/panel-model.mjs';
 import { ids } from './helpers.mjs';
-import { conversationIndex, messagePreviewLines, panelProgress } from '../plugins/session-tree/src/ui/codex/conversation-view.mjs';
+import { conversationIndex, messagePreviewLines, panelProgress, withoutArchived } from '../plugins/session-tree/src/ui/codex/conversation-view.mjs';
 
 const node = (nativeId, title, parentId = null) => ({ id: `codex:${nativeId}`, nativeId, agent: 'codex', title,
   parentId: parentId && `codex:${parentId}`, openUrl: `codex://threads/${nativeId}` });
@@ -36,6 +36,46 @@ test('an archived conversation can be selected for restoration without opening i
   assert.equal(panel.mode, 'selected');
   assert.equal(panel.index.nodes[0].archived, true);
   assert.equal(panelNodeUrl(panel.index.nodes[0]), null);
+});
+
+test('hiding archives preserves visible forks, search context and the original family', () => {
+  const data = createIndex([
+    node(ids[0], 'Root'),
+    { ...node(ids[1], 'Old branch', ids[0]), archived: true, previewPending: true },
+    { ...node(ids[2], 'Live fork', ids[1]), previewPending: true },
+  ]);
+  const visible = withoutArchived(data);
+  assert.deepEqual(panelRows(visible, { query: 'live' }).map(r => [r.node.title, r.depth]), [['Root', 0], ['Live fork', 1]]);
+  assert.deepEqual(panelRows(visible, { query: 'old' }), []);
+  assert.deepEqual(panelRows(visible, { collapsed: new Set([`codex:${ids[0]}`]) }).map(r => r.node.title), ['Root']);
+  assert.deepEqual(panelChoices(visible).map(n => n.nativeId), [ids[0], ids[2]]);
+  assert.deepEqual(panelProgress({ mode: 'current', index: visible }), { count: 2, pending: 1 });
+  assert.deepEqual(panelRows(data).map(r => [r.node.title, r.depth]), [['Root', 0], ['Old branch', 1], ['Live fork', 2]]);
+});
+
+test('locate keeps a visible selection and never targets a hidden archived conversation', () => {
+  const data = createIndex([{ ...node(ids[0], 'Archived'), archived: true }, node(ids[1], 'Visible', ids[0])]);
+  const archived = selectFamily(data, `codex:${ids[0]}`);
+  const visible = selectFamily(data, `codex:${ids[1]}`);
+  assert.equal(withoutArchived(archived).currentId, undefined);
+  assert.equal(archived.currentId, `codex:${ids[0]}`);
+  assert.equal(withoutArchived(visible).currentId, visible.currentId);
+});
+
+test('archived roots and long shared chains leave live descendants as roots', () => {
+  const chain = Array.from({ length: 6000 }, (_, i) => ({ ...node(String(i), 'Archived', i ? String(i - 1) : null), archived: true }));
+  assert.deepEqual(withoutArchived(createIndex(chain)).nodes, []);
+  const visible = withoutArchived(createIndex([...chain, node(ids[0], 'First', '5999'), node(ids[1], 'Second', '5999')]));
+  assert.deepEqual(panelRows(visible).map(r => r.depth), [0, 0]);
+  assert.equal(withoutArchived(visible), visible);
+});
+
+test('a malformed archived cycle cannot trap a visible fork', () => {
+  const index = { nodes: [
+    { ...node(ids[0], 'Archived', ids[0]), archived: true },
+    node(ids[1], 'Visible', ids[0]),
+  ] };
+  assert.equal(withoutArchived(index).nodes[0].parentId, null);
 });
 
 test('compact tree collapses branches and reveals matching descendants with their ancestry', () => {

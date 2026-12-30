@@ -90,10 +90,9 @@ main { flex:1; min-height:0; display:flex; padding:0; }
 .node.current:not(:disabled):hover { border-color:var(--accent); }
 
 @media(max-width:720px) {
-  .panel-heading{padding:14px 16px 10px;display:grid;gap:10px;grid-template-columns:20px 1fr 32px;border:none}
+  .panel-heading{padding:14px 16px 10px;display:grid;gap:10px;grid-template-columns:20px 1fr 32px 32px;border:none}
   h1{max-width:100%;margin-inline-end:0}
-  .search{grid-area:2/1/3/4}
-  #refresh{grid-area:1/3/2/4}
+  .search{grid-area:2/1/3/-1}
   .graph-toolbar{padding:6px 21px 9px}
   .viewport.sidebar {overflow:auto;touch-action:pan-y;cursor:auto;scrollbar-width:thin;scrollbar-color:var(--path) transparent}
    .sidebar .world {position:static;padding:0 10px 10px}

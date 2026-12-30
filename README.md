@@ -8,15 +8,16 @@ Open **New tab → More tools → Session Tree** from a conversation.
 
 - In a pane up to 720 px wide, browse an indented list. Use the chevrons to fold branches and scroll to see more conversations.
 - Widen the pane for a map. The initial view fits the family when it stays readable. Use the toolbar to zoom, fit the tree or return to the current conversation.
-- Search in either view. Matching conversations keep their ancestors for context. Select a conversation to open it. Archived conversations can be restored from the menu.
+- Search in either view. Matching conversations keep their visible ancestors for context. Select a conversation to open it.
+- Use **Hide archived chats** beside the search box to filter the map, list and conversation picker. Visible forks stay under their nearest visible ancestor or become top-level cards. Select **Show archived chats** to see archived conversations again and restore them from the menu.
 
-Large trees load in batches. Titles and links appear first. The progress bar counts processed conversations across the whole tree, including folded branches. A spinner marks previews still being read. Saved summaries remain visible and loading pauses while the panel is hidden.
+Large trees load in batches. Titles and links appear first. The progress bar respects the archive filter and includes folded branches. A spinner marks previews still being read. Saved summaries remain visible and loading pauses while the panel is hidden.
 
 The plugin maintains a separate local index. It uses the parent links recorded by Codex. Cloud-only conversations and remote workspaces are outside its scope.
 
 ## Work status
 
-A green **Working** badge marks an in-progress Codex turn. The panel checks the latest local turn status every four seconds while visible. Completed, interrupted and failed turns have no badge. An open turn with no recent start or session file activity for 15 minutes shows **No signal**. This can happen when Codex is waiting for input or a session ended unexpectedly. A question mark beside the tree controls indicates that status data is unavailable.
+A green border around the entire card and a **Working** badge mark an in-progress Codex turn in both views. The panel checks the latest local turn status every four seconds while visible. Completed, interrupted and failed turns lose both indicators. An open turn with no recent start or session file activity for 15 minutes shows **No signal**. This can happen when Codex is waiting for input or a session ended unexpectedly. A question mark beside the tree controls indicates that status data is unavailable.
 
 ## Tree groups
 
